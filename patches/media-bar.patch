@@ -1,0 +1,2327 @@
+diff --git a/internal/api/handlers/webskin_test.go b/internal/api/handlers/webskin_test.go
+new file mode 100644
+index 0000000..ebcbf73
+--- /dev/null
++++ b/internal/api/handlers/webskin_test.go
+@@ -0,0 +1,29 @@
++package handlers
++
++import "testing"
++
++func TestSkinPickerSettingsSave(t *testing.T) {
++	settings := &fakeServerSettingsStore{values: map[string]string{"branding.accent_color": "#ec4899"}}
++	h := &AdminHandler{SettingsRepo: settings}
++	for _, value := range []string{"abyss", ""} {
++		result, err := h.UpdateAdminSettings(t.Context(), map[string]string{"branding.web_skin": value}, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if settings.values["branding.web_skin"] != value || settings.values["branding.accent_color"] != "#ec4899" || result.RestartRequired {
++			t.Fatalf("skin=%q not saved independently", value)
++		}
++	}
++}
++
++func TestSkinPickerSettingsSaveMediaBar(t *testing.T) {
++	const prefs = `{"look":"Cinematic","height":36,"fade":48,"light":100,"position":35,"seconds":8,"logo":true,"details":true,"overview":false,"rotate":true}`
++	settings := &fakeServerSettingsStore{values: map[string]string{"branding.web_skin": "abyss"}}
++	h := &AdminHandler{SettingsRepo: settings}
++	for _, value := range []string{prefs, ""} {
++		result, err := h.UpdateAdminSettings(t.Context(), map[string]string{"branding.media_bar": value}, nil)
++		if err != nil || result.RestartRequired || settings.values["branding.media_bar"] != value || settings.values["branding.web_skin"] != "abyss" {
++			t.Fatal(err, value)
++		}
++	}
++}
+diff --git a/internal/apiv2/branding.go b/internal/apiv2/branding.go
+index 25645d6..3b48d79 100644
+--- a/internal/apiv2/branding.go
++++ b/internal/apiv2/branding.go
+@@ -22,6 +22,8 @@ type BrandingService interface {
+ 	AssetData(ctx context.Context, kind branding.AssetKind, ref string) ([]byte, error)
+ }
+ type BrandingConfiguration struct {
++	MediaBar         string `json:"media_bar,omitempty"`
++	WebSkin          string `json:"web_skin,omitempty"`
+ 	ServerName       string `json:"server_name"`
+ 	LoginSubtitle    string `json:"login_subtitle"`
+ 	AccentColor      string `json:"accent_color,omitempty"`
+@@ -69,7 +71,7 @@ func registerBranding(reg *Registry) {
+ 			snap = reg.deps.Branding.Load(ctx)
+ 			storage = reg.deps.Branding.HasStorage()
+ 		}
+-		return &BrandingOutput{Body: BrandingConfiguration{ServerName: snap.ServerName, LoginSubtitle: snap.LoginSubtitle, AccentColor: snap.AccentColor, WordmarkURL: brandingAssetURL(snap, branding.KindWordmark), MarkURL: brandingAssetURL(snap, branding.KindMark), FaviconURL: brandingAssetURL(snap, branding.KindFavicon), LoginBgURL: brandingAssetURL(snap, branding.KindLoginBg), StorageAvailable: storage}}, nil
++		return &BrandingOutput{Body: BrandingConfiguration{ServerName: snap.ServerName, LoginSubtitle: snap.LoginSubtitle, AccentColor: snap.AccentColor, WebSkin: snap.WebSkin, MediaBar: snap.MediaBar, WordmarkURL: brandingAssetURL(snap, branding.KindWordmark), MarkURL: brandingAssetURL(snap, branding.KindMark), FaviconURL: brandingAssetURL(snap, branding.KindFavicon), LoginBgURL: brandingAssetURL(snap, branding.KindLoginBg), StorageAvailable: storage}}, nil
+ 	})
+ 	for _, method := range []string{http.MethodGet, http.MethodHead} {
+ 		id := "getBrandingAsset"
+diff --git a/internal/backup/restore_settings.go b/internal/backup/restore_settings.go
+index 1148cb2..4ff1875 100644
+--- a/internal/backup/restore_settings.go
++++ b/internal/backup/restore_settings.go
+@@ -99,6 +99,8 @@ var settingRulesByPage = []struct {
+ 		"theme.catalog_url":      SettingExternalService,
+ 		"branding.accent_color":  SettingPortable,
+ 		"branding.default_theme": SettingPortable,
++		branding.KeyMediaBar:     SettingPortable,
++		branding.KeyWebSkin:      SettingPortable,
+ 		"overlays.":              SettingPortable,
+ 		"defaults.":              SettingPortable,
+ 		"ui.admin_theme_vars":    SettingPortable,
+diff --git a/internal/branding/branding.go b/internal/branding/branding.go
+index e43d0ed..141270b 100644
+--- a/internal/branding/branding.go
++++ b/internal/branding/branding.go
+@@ -40,6 +40,8 @@ const (
+ 	KeyServerName    = "branding.server_name"
+ 	KeyLoginSubtitle = "branding.login_subtitle"
+ 	KeyAccentColor   = "branding.accent_color"
++	KeyMediaBar      = "branding.media_bar"
++	KeyWebSkin       = "branding.web_skin"
+ 	// KeyDefaultTheme is the retired admin default theme. The web client has
+ 	// one theme and ignores it; only the frozen /api/v1 branding response still
+ 	// reports it, until v1 retires.
+diff --git a/internal/branding/media_bar.go b/internal/branding/media_bar.go
+new file mode 100644
+index 0000000..399f8df
+--- /dev/null
++++ b/internal/branding/media_bar.go
+@@ -0,0 +1,30 @@
++package branding
++
++import "encoding/json"
++
++// Only expose the supported presentation preferences on the public branding endpoint.
++func mediaBarDefaults(raw string) string {
++	if len(raw) == 0 || len(raw) > 1024 {
++		return ""
++	}
++	var o struct {
++		Look     string  `json:"look"`
++		Height   float64 `json:"height"`
++		Fade     int     `json:"fade"`
++		Light    int     `json:"light"`
++		Position int     `json:"position"`
++		Seconds  int     `json:"seconds"`
++		Logo     *bool   `json:"logo"`
++		Details  *bool   `json:"details"`
++		Overview *bool   `json:"overview"`
++		Rotate   *bool   `json:"rotate"`
++	}
++	if json.Unmarshal([]byte(raw), &o) != nil || (o.Look != "Classic" && o.Look != "Cinematic") ||
++		o.Height < 24 || o.Height > 46 || o.Fade < 0 || o.Fade > 85 || o.Light < 50 || o.Light > 115 ||
++		o.Position < 0 || o.Position > 100 || o.Seconds < 4 || o.Seconds > 30 ||
++		o.Logo == nil || o.Details == nil || o.Overview == nil || o.Rotate == nil {
++		return ""
++	}
++	b, _ := json.Marshal(o)
++	return string(b)
++}
+diff --git a/internal/branding/render.go b/internal/branding/render.go
+index 88206d3..0e10f41 100644
+--- a/internal/branding/render.go
++++ b/internal/branding/render.go
+@@ -10,6 +10,8 @@ import (
+ // the input to HTML templating, manifest generation, and the public API
+ // response.
+ type Snapshot struct {
++	MediaBar      string
++	WebSkin       string
+ 	ServerName    string
+ 	LoginSubtitle string
+ 	AccentColor   string // "" when unset
+@@ -59,6 +61,7 @@ func (s Snapshot) RenderKey() string {
+ 	return strings.Join([]string{
+ 		s.ServerName,
+ 		s.LoginSubtitle,
++		s.WebSkin,
+ 		s.AccentColor,
+ 		s.assets[KindWordmark],
+ 		s.assets[KindMark],
+@@ -81,6 +84,9 @@ const indexFaviconLink = `<link rel="icon" href="/favicon.ico" sizes="any" />`
+ // degrades gracefully to the bundled defaults.
+ func RenderIndexHTML(index []byte, snap Snapshot) []byte {
+ 	out := string(index)
++	if snap.WebSkin == "abyss" {
++		out = strings.Replace(out, `data-theme="midnight-cinema"`, `data-theme="midnight-cinema" data-silo-skin="abyss"`, 1)
++	}
+ 
+ 	out = strings.Replace(out,
+ 		"<title>Silo</title>",
+diff --git a/internal/branding/service.go b/internal/branding/service.go
+index faaba35..57a76f3 100644
+--- a/internal/branding/service.go
++++ b/internal/branding/service.go
+@@ -86,9 +86,13 @@ func (s *Service) Load(ctx context.Context) Snapshot {
+ 		ServerName:    firstNonEmpty(get(KeyServerName), DefaultServerName),
+ 		LoginSubtitle: firstNonEmpty(get(KeyLoginSubtitle), DefaultLoginSubtitle),
+ 		AccentColor:   get(KeyAccentColor),
++		MediaBar:      mediaBarDefaults(get(KeyMediaBar)),
+ 		DefaultTheme:  get(KeyDefaultTheme),
+ 		assets:        make(map[AssetKind]string, len(assetSpecs)),
+ 	}
++	if get(KeyWebSkin) == "abyss" {
++		snap.WebSkin = "abyss"
++	}
+ 	for kind, spec := range assetSpecs {
+ 		if ref := get(spec.settingKey); ref != "" {
+ 			snap.assets[kind] = ref
+@@ -110,7 +114,7 @@ func (s *Service) ServerName(ctx context.Context) (string, error) {
+ 
+ // readSettings returns every branding setting that has a value.
+ func (s *Service) readSettings(ctx context.Context) map[string]string {
+-	keys := []string{KeyServerName, KeyLoginSubtitle, KeyAccentColor, KeyDefaultTheme}
++	keys := []string{KeyServerName, KeyLoginSubtitle, KeyAccentColor, KeyWebSkin, KeyMediaBar, KeyDefaultTheme}
+ 	for _, spec := range assetSpecs {
+ 		keys = append(keys, spec.settingKey)
+ 	}
+diff --git a/internal/branding/webskin_test.go b/internal/branding/webskin_test.go
+new file mode 100644
+index 0000000..509b271
+--- /dev/null
++++ b/internal/branding/webskin_test.go
+@@ -0,0 +1,42 @@
++package branding
++
++import (
++	"context"
++	"strings"
++	"testing"
++)
++
++type skinSettings map[string]string
++
++func (s skinSettings) Get(_ context.Context, k string) (string, error) { return s[k], nil }
++func (s skinSettings) Set(_ context.Context, k, v string) error        { s[k] = v; return nil }
++
++func TestWebSkinRoundtrip(t *testing.T) {
++	settings := skinSettings{}
++	svc := NewService(settings, nil)
++	before := svc.Load(t.Context()).RenderKey()
++	for _, choice := range []string{"", "abyss", "default", "abyss", "other", ""} {
++		settings[KeyWebSkin] = choice
++		s := svc.Load(t.Context())
++		active := choice == "abyss"
++		html := string(RenderIndexHTML([]byte(`<html data-theme="midnight-cinema"><head><title>Silo</title></head>`), s))
++		if (s.RenderKey() != before) != active || strings.Contains(html, `data-silo-skin="abyss"`) != active || (s.WebSkin == "abyss") != active {
++			t.Fatal(choice, html)
++		}
++	}
++}
++
++func TestWebSkinRoundtripMediaBar(t *testing.T) {
++	const valid = `{"look":"Cinematic","height":36,"fade":48,"light":100,"position":35,"seconds":8,"logo":true,"details":true,"overview":false,"rotate":false}`
++	settings := skinSettings{KeyMediaBar: valid, KeyWebSkin: "abyss"}
++	svc := NewService(settings, nil)
++	if got := svc.Load(t.Context()); got.MediaBar != valid || got.WebSkin != "abyss" {
++		t.Fatal(got.MediaBar)
++	}
++	for _, bad := range []string{"", "{}", "<script>", strings.Replace(valid, "36", "96", 1)} {
++		settings[KeyMediaBar] = bad
++		if svc.Load(t.Context()).MediaBar != "" {
++			t.Fatal(bad)
++		}
++	}
++}
+diff --git a/web/src/components/HeroBanner.tsx b/web/src/components/HeroBanner.tsx
+index 6765e3d..25da7d6 100644
+--- a/web/src/components/HeroBanner.tsx
++++ b/web/src/components/HeroBanner.tsx
+@@ -1,3 +1,4 @@
++import { useCatalogItemDetail } from "@/hooks/queries/catalogRead";
+ import {
+   lazy,
+   memo,
+@@ -8,6 +9,7 @@ import {
+   useMemo,
+   useRef,
+   type MouseEvent,
++  type CSSProperties,
+ } from "react";
+ import { Link } from "react-router";
+ import { Info, ChevronLeft, ChevronRight, Play, Pause, BookOpen } from "lucide-react";
+@@ -55,7 +57,38 @@ function releaseHold(holds: Holds, reason: HoldReason, focusInside: boolean): Ho
+   return next.hover === holds.hover && next.focus === holds.focus ? holds : next;
+ }
+ 
++import { Heart, Star } from "lucide-react";
++import { useToggleFavorite } from "@/hooks/queries/favorites";
++import { MediaBarSettings, useMediaBarOptions } from "./MediaBarSettings";
++import "./mediaBar.css";
++
++function MediaBarFavorite({ item, refresh }: { item: SectionItem; refresh?: () => void }) {
++  const mutation = useToggleFavorite(item.content_id);
++  const [saved, setSaved] = useState<boolean>();
++  const active = saved ?? !!item.user_state?.is_favorite;
++  const t = useT();
++  return (
++    <button
++      type="button"
++      disabled={mutation.isPending}
++      aria-label={t(active ? "web.item.menu.removeFromFavorites" : "web.item.menu.addToFavorites")}
++      aria-pressed={active}
++      onClick={() =>
++        mutation.mutate(active, {
++          onSuccess: () => {
++            setSaved(!active);
++            refresh?.();
++          },
++        })
++      }
++    >
++      <Heart fill={active ? "currentColor" : "none"} />
++    </button>
++  );
++}
++
+ interface HeroBannerProps {
++  mediaBar?: boolean;
+   items: SectionItem[];
+   maxSlides?: number;
+   /**
+@@ -168,6 +201,7 @@ function heroPlayLabel(
+ export default function HeroBanner({
+   items,
+   maxSlides = 10,
++  mediaBar = false,
+   heightClassName = HERO_BANNER_SIZE,
+   bleed = false,
+   reserveHeaderSpace = false,
+@@ -180,6 +214,8 @@ export default function HeroBanner({
+   const spoilerPrefs = useEpisodeSpoilerPrefs();
+   // Logos that failed to load; their slides fall back to the text title.
+   const [failedLogos, setFailedLogos] = useState<ReadonlySet<string>>(() => new Set());
++  const bar = useMediaBarOptions(mediaBar);
++  const opts = bar.options;
+   const slides = useMemo(() => items.slice(0, maxSlides), [items, maxSlides]);
+   const pendingSlideIds = useMemo(
+     () =>
+@@ -225,11 +261,11 @@ export default function HeroBanner({
+   const [holds, setHolds] = useState<Holds>({ hover: false, focus: false });
+   const held = holds.hover || holds.focus;
+   const [choice, setChoice] = useState<"play" | "pause" | null>(null);
+-  const wantsPlay = choice === "play" || (choice === null && !reduceMotion);
++  const wantsPlay = choice === "play" || (choice === null && !reduceMotion && opts.rotate);
+   // Whether the user and the holds let the slideshow run.
+   const autoplaying = wantsPlay && !held;
+   // What actually happens: drives the timer and the progress rail.
+-  const advancing = autoplaying && shown;
++  const advancing = autoplaying && shown && !bar.open;
+   // Each time the slideshow starts running again, playCycle bumps so the rail
+   // animation restarts at scaleX(0) in sync with the fresh 8s interval the
+   // effect below starts.
+@@ -296,9 +332,9 @@ export default function HeroBanner({
+   // with the progress rail that restarts on slide change.
+   useEffect(() => {
+     if (slides.length <= 1 || !advancing) return;
+-    const timer = setInterval(next, 8000);
++    const timer = setInterval(next, opts.seconds * 1000);
+     return () => clearInterval(timer);
+-  }, [next, slides.length, advancing, activeIndex]);
++  }, [next, slides.length, advancing, activeIndex, opts.seconds]);
+ 
+   useEffect(() => {
+     const section = sectionRef.current;
+@@ -310,7 +346,26 @@ export default function HeroBanner({
+     return () => observer.disconnect();
+   }, [slides.length]);
+ 
+-  const current = slides[activeIndex] ?? slides[0];
++  const card = slides[activeIndex] ?? slides[0];
++  const { data: detail } = useCatalogItemDetail(
++    mediaBar && (card?.type === "movie" || card?.type === "series") ? card.content_id : undefined,
++    libraryId,
++  );
++  const current =
++    detail && card
++      ? {
++          ...card,
++          logo_url: detail.logo_url || card.logo_url,
++          overview: detail.overview || card.overview,
++          genres: detail.genres ?? card.genres,
++          play_content_id: detail.play_content_id || card.play_content_id,
++          user_state: detail.user_state ?? card.user_state,
++          content_rating: detail.content_rating || card.content_rating,
++          rating_imdb: detail.rating_imdb ?? card.rating_imdb,
++          rating_tmdb: detail.rating_tmdb ?? card.rating_tmdb,
++        }
++      : card;
++
+   useAmbientColor(current?.backdrop_thumbhash);
+   // A slide's logo, unless it already failed to load. An episode's logo_url
+   // is its series' logo, so an episode keeps its own title in text, as its
+@@ -351,6 +406,8 @@ export default function HeroBanner({
+   ) : null;
+ 
+   const metadata = formatHeroMetadata(current);
++  const classic = mediaBar && (current.type === "series" || current.type === "movie");
++  const score = current.rating_imdb ?? current.rating_tmdb;
+ 
+   const slideCount = slides.length;
+   const padded = (n: number) => numberText(String(n).padStart(2, "0"));
+@@ -360,8 +417,9 @@ export default function HeroBanner({
+       : null;
+   const playLabel = heroPlayLabel(t, current, activeAudiobookPlaying);
+   const playHref = buildMediaPlayHref({
+-    contentId: current.content_id,
+-    type: current.type,
++    contentId: (classic && current.play_content_id) || current.content_id,
++    type:
++      classic && current.play_content_id && current.type === "series" ? "episode" : current.type,
+     libraryId,
+   });
+ 
+@@ -390,6 +448,18 @@ export default function HeroBanner({
+   return (
+     <section
+       ref={sectionRef}
++      data-media-bar={classic ? opts.look : undefined}
++      style={
++        classic
++          ? ({
++              "--bar-height": opts.height + "vw",
++              "--bar-scale": opts.height,
++              "--bar-position": opts.position + "%",
++              "--bar-light": opts.light / 100,
++              "--bar-fade": opts.fade + "%",
++            } as CSSProperties)
++          : undefined
++      }
+       className={cn(
+         "home-hero relative flex w-full flex-col overflow-hidden",
+         heightClassName,
+@@ -435,7 +505,11 @@ export default function HeroBanner({
+       {slides.map((slide, i) => (
+         <HeroBackdropSlide
+           key={slide.content_id ?? i}
+-          slide={slide}
++          slide={
++            i === activeIndex && detail?.backdrop_url
++              ? { ...slide, backdrop_url: detail.backdrop_url }
++              : slide
++          }
+           hideImage={
+             spoilerPrefs.hideImages &&
+             slide.type === "episode" &&
+@@ -460,6 +534,7 @@ export default function HeroBanner({
+       {/* Content */}
+       <div
+         className={cn(
++          classic && "mb-copy",
+           "relative z-10 flex flex-1 items-end px-4 pb-10 sm:px-6 sm:pb-12 lg:px-10 lg:pb-16 xl:px-12",
+           // A tall title block grows the hero rather than overflowing it;
+           // the top padding keeps the title off the top edge (and, below
+@@ -471,20 +546,25 @@ export default function HeroBanner({
+       >
+         <div className="w-full max-w-[1380px]">
+           <div className="max-w-3xl">
+-            {titleLogoUrl || holdTitle ? (
++            {(!classic || opts.logo) &&
++            (titleLogoUrl || (classic && usableLogo(current)) || holdTitle) ? (
+               // A fixed box, so the details below do not move while the logo loads.
+               <div
+                 key={current.content_id}
+                 className="mb-5 h-20 w-full max-w-[420px] sm:h-24 lg:h-28 lg:max-w-[480px]"
+               >
+                 <h1 className="sr-only">{current.title}</h1>
+-                {titleLogoUrl && (
++                {(titleLogoUrl || (classic && usableLogo(current))) && (
+                   <img
+-                    src={titleLogoUrl}
++                    src={titleLogoUrl || usableLogo(current)}
+                     alt=""
+                     decoding="async"
+                     className="h-full w-full object-contain object-left rtl:object-right"
+-                    onError={() => setFailedLogos((failed) => new Set(failed).add(titleLogoUrl))}
++                    onError={() =>
++                      setFailedLogos((failed) =>
++                        new Set(failed).add(titleLogoUrl || current.logo_url),
++                      )
++                    }
+                   />
+                 )}
+               </div>
+@@ -498,33 +578,69 @@ export default function HeroBanner({
+                 {current.title}
+               </h1>
+             )}
+-            {metadata.length > 0 && (
+-              <div className="hero-meta-track mb-5 text-white/85">
+-                {metadata.map((entry) =>
+-                  entry.rating ? (
+-                    <RatingEntry key={entry.key} rating={entry.rating} size="sm" />
+-                  ) : (
+-                    <span key={entry.key}>{entry.label}</span>
+-                  ),
++            {classic
++              ? opts.details && (
++                  <>
++                    <div className="mb-spec">
++                      {score != null && score > 0 && (
++                        <span>
++                          <Star size={15} fill="#ffb51b" color="#ffb51b" />
++                          {score.toFixed(1)}
++                        </span>
++                      )}
++                      {current.year > 0 && <span>{current.year}</span>}
++                      {current.content_rating && (
++                        <span>
++                          <b>{current.content_rating}</b>
++                        </span>
++                      )}
++                      {metadata
++                        .filter((m) => m.key === "runtime" && current.type === "movie")
++                        .map((m) => (
++                          <span key={m.key}>{m.label}</span>
++                        ))}
++                      {current.type === "series" && !!detail?.season_count && (
++                        <span>
++                          {detail.season_count} {detail.season_count === 1 ? "Season" : "Seasons"}
++                        </span>
++                      )}
++                    </div>
++                    <div className="mb-genres">{current.genres?.slice(0, 3).join(", ")}</div>
++                  </>
++                )
++              : metadata.length > 0 && (
++                  <div className="hero-meta-track mb-5 text-white/85">
++                    {metadata.map((entry) =>
++                      entry.rating ? (
++                        <RatingEntry key={entry.key} rating={entry.rating} size="sm" />
++                      ) : (
++                        <span key={entry.key}>{entry.label}</span>
++                      ),
++                    )}
++                  </div>
+                 )}
+-              </div>
+-            )}
+             {/* The plain overview stands in while the chunk loads, and for good
+               if it fails to load. */}
+-            <LocalErrorBoundary fallback={overviewFallback}>
+-              <Suspense fallback={overviewFallback}>
+-                <HeroOverview
+-                  item={overviewShown ? current : undefined}
+-                  pendingContentIds={pendingSlideIds}
+-                  onRefreshItems={onRefreshItems}
+-                />
+-              </Suspense>
+-            </LocalErrorBoundary>
+-            <div className="flex flex-wrap items-center gap-3">
++            {(!classic || opts.overview) && (
++              <LocalErrorBoundary fallback={overviewFallback}>
++                <Suspense fallback={overviewFallback}>
++                  <HeroOverview
++                    item={overviewShown ? current : undefined}
++                    pendingContentIds={pendingSlideIds}
++                    onRefreshItems={onRefreshItems}
++                  />
++                </Suspense>
++              </LocalErrorBoundary>
++            )}
++            <div className={cn("flex flex-wrap items-center gap-3", classic && "mb-actions")}>
+               <Link
+                 to={playHref}
+                 onClick={handlePlayClick}
+-                className="pill pill-primary transition-colors duration-(--duration-fast)"
++                className={
++                  classic
++                    ? "mb-play"
++                    : "pill pill-primary transition-colors duration-(--duration-fast)"
++                }
+               >
+                 {current.type === "ebook" ? (
+                   <BookOpen className="h-4 w-4" />
+@@ -538,16 +654,30 @@ export default function HeroBanner({
+               <ViewTransitionLink
+                 to={buildItemHref({ contentId: current.content_id, libraryId })}
+                 itemType={current.type}
+-                className="pill pill-glass transition-colors duration-(--duration-fast)"
++                className={
++                  classic
++                    ? "mb-info"
++                    : "pill pill-glass transition-colors duration-(--duration-fast)"
++                }
+               >
+                 <Info className="h-4 w-4" />
+-                {t("web.home.hero.moreInfo")}
++                <span className={classic ? "sr-only" : undefined}>
++                  {t("web.home.hero.moreInfo")}
++                </span>
+               </ViewTransitionLink>
++              {classic && current.user_state && (
++                <MediaBarFavorite
++                  key={current.content_id}
++                  item={current}
++                  refresh={onRefreshItems}
++                />
++              )}
+             </div>
+           </div>
+         </div>
+       </div>
+ 
++      {classic && <MediaBarSettings bar={bar} onRotationChange={() => setChoice(null)} />}
+       {/* Live region for screen readers */}
+       <div aria-live="polite" className="sr-only">
+         {slides[activeIndex]?.title}
+@@ -559,71 +689,105 @@ export default function HeroBanner({
+           `reserveHeaderSpace` leaves room for the marquee header); on sm+
+           in the bottom corner, inside the bottom padding. One set of
+           buttons serves every width, so focus survives a resize. */}
+-      {slides.length > 1 && (
+-        <div
+-          className={cn(
+-            "absolute end-4 z-20 flex items-center gap-3 sm:end-6 sm:top-auto sm:bottom-2 lg:end-10 lg:bottom-6 xl:end-12",
+-            reserveHeaderSpace ? "top-24" : "top-4",
+-          )}
+-        >
+-          <div className="hero-slide-counter hidden sm:inline-flex" aria-hidden="true">
+-            <span className="num">{padded(activeIndex + 1)}</span>
+-            <span className="sep" />
+-            <span>{padded(slideCount)}</span>
++      {classic && slideCount > 1 ? (
++        <div className="mb-nav">
++          <div>
++            <button type="button" aria-label={t("web.home.hero.previousSlide")} onClick={prev}>
++              <ChevronLeft />
++            </button>
++            <button type="button" aria-label={t("web.home.hero.nextSlide")} onClick={next}>
++              <ChevronRight />
++            </button>
+           </div>
++          <div>
++            {slides.map((slide, i) => (
++              <button
++                key={i}
++                type="button"
++                aria-label={slide.title}
++                aria-current={activeIndex === i}
++                onClick={() => setActiveIndex(i)}
++              />
++            ))}
++          </div>
++          <button
++            className="mb-pause"
++            type="button"
++            onClick={togglePause}
++            aria-label={t(
++              wantsPlay ? "web.home.hero.pauseSlideshow" : "web.home.hero.playSlideshow",
++            )}
++          >
++            {wantsPlay ? <Pause /> : <Play />}
++          </button>
++        </div>
++      ) : (
++        slides.length > 1 && (
+           <div
+-            className="hero-progress-rail hidden w-20 sm:block md:w-36"
+-            data-paused={advancing ? "false" : "true"}
+-            aria-hidden="true"
++            className={cn(
++              "absolute end-4 z-20 flex items-center gap-3 sm:end-6 sm:top-auto sm:bottom-2 lg:end-10 lg:bottom-6 xl:end-12",
++              reserveHeaderSpace ? "top-24" : "top-4",
++            )}
+           >
+-            {/* The key restarts the animation in lockstep with the
++            <div className="hero-slide-counter hidden sm:inline-flex" aria-hidden="true">
++              <span className="num">{padded(activeIndex + 1)}</span>
++              <span className="sep" />
++              <span>{padded(slideCount)}</span>
++            </div>
++            <div
++              className="hero-progress-rail hidden w-20 sm:block md:w-36"
++              data-paused={advancing ? "false" : "true"}
++              aria-hidden="true"
++            >
++              {/* The key restarts the animation in lockstep with the
+                   setInterval timer: on slide change, and whenever the timer
+                   starts a fresh 8s cycle (unpause, the hero shown again, or
+                   the slide count changing, which the timer effect depends
+                   on). Stopping mid-cycle freezes the bar via
+                   `animation-play-state: paused` without remounting. */}
+-            <span key={`${activeIndex}-${playCycle}-${slideCount}`} />
+-          </div>
+-          {/* On phones the counter rides in the pill, which backs it over
++              <span key={`${activeIndex}-${playCycle}-${slideCount}`} />
++            </div>
++            {/* On phones the counter rides in the pill, which backs it over
+                 bright artwork. */}
+-          <div className="flex items-center rounded-full border border-white/10 bg-black/60 backdrop-blur-md">
+-            <div
+-              className="hero-slide-counter ps-3.5 pe-1 text-white/85 sm:hidden"
+-              aria-hidden="true"
+-            >
+-              <span className="num">{padded(activeIndex + 1)}</span>
+-              {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- a separator glyph, not text */}
+-              <span>/</span>
+-              <span>{padded(slideCount)}</span>
++            <div className="flex items-center rounded-full border border-white/10 bg-black/60 backdrop-blur-md">
++              <div
++                className="hero-slide-counter ps-3.5 pe-1 text-white/85 sm:hidden"
++                aria-hidden="true"
++              >
++                <span className="num">{padded(activeIndex + 1)}</span>
++                {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- a separator glyph, not text */}
++                <span>/</span>
++                <span>{padded(slideCount)}</span>
++              </div>
++              <button
++                type="button"
++                onClick={prev}
++                aria-label={t("web.home.hero.previousSlide")}
++                className={slideButtonClass}
++              >
++                <ChevronLeft className="size-4" />
++              </button>
++              <button
++                type="button"
++                onClick={togglePause}
++                aria-label={
++                  wantsPlay ? t("web.home.hero.pauseSlideshow") : t("web.home.hero.playSlideshow")
++                }
++                className={slideButtonClass}
++              >
++                {wantsPlay ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
++              </button>
++              <button
++                type="button"
++                onClick={next}
++                aria-label={t("web.home.hero.nextSlide")}
++                className={slideButtonClass}
++              >
++                <ChevronRight className="size-4" />
++              </button>
+             </div>
+-            <button
+-              type="button"
+-              onClick={prev}
+-              aria-label={t("web.home.hero.previousSlide")}
+-              className={slideButtonClass}
+-            >
+-              <ChevronLeft className="size-4" />
+-            </button>
+-            <button
+-              type="button"
+-              onClick={togglePause}
+-              aria-label={
+-                wantsPlay ? t("web.home.hero.pauseSlideshow") : t("web.home.hero.playSlideshow")
+-              }
+-              className={slideButtonClass}
+-            >
+-              {wantsPlay ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+-            </button>
+-            <button
+-              type="button"
+-              onClick={next}
+-              aria-label={t("web.home.hero.nextSlide")}
+-              className={slideButtonClass}
+-            >
+-              <ChevronRight className="size-4" />
+-            </button>
+           </div>
+-        </div>
++        )
+       )}
+     </section>
+   );
+diff --git a/web/src/components/Layout.tsx b/web/src/components/Layout.tsx
+index ecf40d2..6603666 100644
+--- a/web/src/components/Layout.tsx
++++ b/web/src/components/Layout.tsx
+@@ -10,7 +10,7 @@ import {
+ } from "react";
+ import { Link, useLocation } from "react-router";
+ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+-import { Menu, Search, X } from "lucide-react";
++import { ArrowLeft, Menu, Search, X } from "lucide-react";
+ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+ import {
+   Sheet,
+@@ -28,7 +28,12 @@ import { LocalErrorBoundary } from "@/components/LocalErrorBoundary";
+ import { SiloBrand } from "@/components/SiloBrand";
+ import { GlobalSearch } from "@/components/GlobalSearch";
+ import ViewTransitionLink from "@/components/ViewTransitionLink";
+-import { buildQueryCatalogHref, parseCatalogSearchParams } from "@/pages/catalogSearchParams";
++import { useRequestFeatureStatus, useMyMediaRequests } from "@/hooks/queries/useRequests";
++import {
++  buildPersonalCatalogHref,
++  buildQueryCatalogHref,
++  parseCatalogSearchParams,
++} from "@/pages/catalogSearchParams";
+ import { prefetchCatalog } from "@/pages/catalogRoute";
+ import type { ReactNode, TransitionEvent as ReactTransitionEvent } from "react";
+ import { useWatchPlaybackController } from "@/playback/watchPlaybackContext";
+@@ -418,6 +423,7 @@ export default function Layout({ children }: LayoutProps) {
+         body's background shows as a band above the header. */}
+       <div
+         ref={shellRef}
++        data-abyss-home={isHomePath ? "" : undefined}
+         className="bg-background relative flow-root min-h-[100dvh] overflow-x-clip"
+       >
+         <a
+@@ -431,7 +437,10 @@ export default function Layout({ children }: LayoutProps) {
+         {/* Desktop sidebar — hidden below lg. Its box stays 260px wide in both
+           states; `collapsed` only drives the moving frame that hides everything
+           past the 64px rail, so entering a detail page never resizes it. */}
+-        <div className="hidden lg:block" onTransitionEnd={handleSidebarTransitionEnd}>
++        <div
++          className="desktop-drawer hidden lg:block"
++          onTransitionEnd={handleSidebarTransitionEnd}
++        >
+           {isSettingsRoute ? (
+             // Settings take over the sidebar column rather than adding a
+             // second one beside it. The placeholder holds the column's place
+@@ -467,6 +476,17 @@ export default function Layout({ children }: LayoutProps) {
+             }`}
+           >
+             <div className="flex items-center gap-3">
++              {isHomePath && (
++                <button
++                  type="button"
++                  className="abyss-back"
++                  aria-label={t("common.back")}
++                  onClick={() => window.history.back()}
++                  disabled={!window.history.state?.idx}
++                >
++                  <ArrowLeft size={19} className="rtl:rotate-180" />
++                </button>
++              )}
+               <SheetTrigger asChild>
+                 <button
+                   className="text-muted-foreground hover:text-foreground hover:bg-accent/60 flex h-10 w-10 items-center justify-center rounded-xl transition-all active:scale-[0.98]"
+@@ -479,6 +499,20 @@ export default function Layout({ children }: LayoutProps) {
+                 <SiloBrand className="h-10 w-[94px]" />
+               </ViewTransitionLink>
+             </div>
++            {isHomePath && (
++              <nav className="abyss-links">
++                <Link to="/" aria-current="page">
++                  {t("web.shell.sidebar.home")}
++                </Link>
++                <Link to={buildPersonalCatalogHref("favorites")}>
++                  {t("web.shell.sidebar.favorites")}
++                </Link>
++                <AbyssDestination
++                  requests={t("web.shell.sidebar.requests")}
++                  watchlist={t("web.shell.sidebar.watchlist")}
++                />
++              </nav>
++            )}
+             <div className="flex items-center gap-2">
+               <ViewTransitionLink
+                 to={buildQueryCatalogHref()}
+@@ -552,7 +586,7 @@ export default function Layout({ children }: LayoutProps) {
+         {/* Desktop admin activity indicator (top-right below any impersonation
+             banner, hidden on mobile) */}
+         {showAdminActivity && (
+-          <div className="fixed end-5 top-[calc(1.5rem+var(--impersonation-banner-height))] z-40 hidden lg:block">
++          <div className="desktop-activity fixed end-5 top-[calc(1.5rem+var(--impersonation-banner-height))] z-40 hidden lg:block">
+             <AdminActivityIndicator />
+           </div>
+         )}
+@@ -597,3 +631,19 @@ function hasCachedItemDetail(queryClient: QueryClient, itemRouteLocation: string
+     undefined
+   );
+ }
++
++// Match the sidebar's request visibility, including restricted profiles.
++function AbyssDestination({ requests, watchlist }: { requests: string; watchlist: string }) {
++  const { profile } = useCurrentProfile();
++  const enabled = useRequestFeatureStatus().data?.requests_enabled === true;
++  const blocked = profile?.requests_allowed === false;
++  const own = useMyMediaRequests(
++    { limit: 1 },
++    { enabled: enabled && blocked, pollDownloads: false },
++  );
++  return enabled && (!blocked || (own.data?.length ?? 0) > 0) ? (
++    <Link to="/requests">{requests}</Link>
++  ) : (
++    <Link to={buildPersonalCatalogHref("watchlist")}>{watchlist}</Link>
++  );
++}
+diff --git a/web/src/components/MediaBarPreferences.test.tsx b/web/src/components/MediaBarPreferences.test.tsx
+new file mode 100644
+index 0000000..116253d
+--- /dev/null
++++ b/web/src/components/MediaBarPreferences.test.tsx
+@@ -0,0 +1,99 @@
++import { fireEvent, render, screen, cleanup } from "@testing-library/react";
++import { afterEach, it, expect } from "vitest";
++import { MediaBarSettings, useMediaBarOptions, readOptions } from "./MediaBarSettings";
++function Harness() {
++  const bar = useMediaBarOptions(true);
++  return (
++    <>
++      <output data-testid="settings">{JSON.stringify(bar.options)}</output>
++      <MediaBarSettings bar={bar} onRotationChange={() => {}} />
++    </>
++  );
++}
++afterEach(() => {
++  cleanup();
++  localStorage.clear();
++});
++it("persists live appearance controls, then restores Classic", () => {
++  const baseline = readOptions();
++  expect(baseline.look).toBe("Classic");
++  const open = () => fireEvent.click(screen.getByLabelText("Customize media bar"));
++  render(<Harness />);
++  open();
++  fireEvent.click(screen.getByText("Cinematic"));
++  expect(readOptions()).toMatchObject({ look: "Cinematic", height: 36, fade: 48 });
++  fireEvent.change(screen.getByLabelText("Height"), { target: { value: "39" } });
++  fireEvent.click(screen.getByLabelText("Synopsis"));
++  fireEvent.click(screen.getByLabelText("Auto-rotate"));
++  cleanup();
++  render(<Harness />);
++  expect(JSON.parse(screen.getByTestId("settings").textContent!)).toMatchObject({
++    height: 39,
++    overview: false,
++    rotate: false,
++  });
++  open();
++  fireEvent.click(screen.getByText("Use server defaults"));
++  expect(readOptions()).toEqual(baseline);
++});
++it("rejects corrupt values", () => {
++  localStorage.setItem("silo.home.mediaBar.v1", "{");
++  expect(readOptions().look).toBe("Classic");
++  localStorage.setItem(
++    "silo.home.mediaBar.v1",
++    JSON.stringify({ look: "unknown", height: 900, seconds: -5, logo: "no" }),
++  );
++  expect(readOptions()).toMatchObject({ look: "Classic", height: 46, seconds: 4, logo: true });
++});
++import { useContext, useState } from "react";
++import { BrandingContext } from "@/contexts/BrandingProvider";
++import { MediaBarDefaults } from "./MediaBarSettings";
++function Server({ height }: { height: number }) {
++  const original = useContext(BrandingContext);
++  return (
++    <BrandingContext.Provider
++      value={{
++        ...original,
++        mediaBar: JSON.stringify({ ...readOptions(), look: "Cinematic", height }),
++      }}
++    >
++      <Harness />
++    </BrandingContext.Provider>
++  );
++}
++it("follows the server, keeps personal changes, and resets to the latest defaults", () => {
++  const view = render(<Server height={38} />);
++  const height = () => JSON.parse(screen.getByTestId("settings").textContent!).height;
++  expect(height()).toBe(38);
++  fireEvent.click(screen.getByLabelText("Customize media bar"));
++  fireEvent.change(screen.getByLabelText("Height"), { target: { value: "31" } });
++  view.rerender(<Server height={41} />);
++  expect(height()).toBe(31);
++  fireEvent.click(screen.getByText("Use server defaults"));
++  expect(height()).toBe(41);
++  expect(localStorage.getItem("silo.home.mediaBar.v1")).toBeNull();
++  view.rerender(<Server height={35} />);
++  expect(height()).toBe(35);
++});
++it("stages admin defaults separately from this browser", () => {
++  function Admin() {
++    const [value, setValue] = useState("");
++    return (
++      <>
++        <output data-testid="draft">{value}</output>
++        <MediaBarDefaults value={value} onChange={setValue} />
++      </>
++    );
++  }
++  render(<Admin />);
++  fireEvent.click(screen.getByText("Cinematic"));
++  fireEvent.click(screen.getByLabelText("Auto-rotate"));
++  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({
++    look: "Cinematic",
++    rotate: false,
++    height: 36,
++  });
++  expect(readOptions().look).toBe("Classic");
++  fireEvent.click(screen.getByText("Restore built-in Classic"));
++  expect(screen.getByTestId("draft").textContent).toBe("");
++});
+diff --git a/web/src/components/MediaBarSettings.tsx b/web/src/components/MediaBarSettings.tsx
+new file mode 100644
+index 0000000..7454cc9
+--- /dev/null
++++ b/web/src/components/MediaBarSettings.tsx
+@@ -0,0 +1,244 @@
++import { BrandingContext } from "@/contexts/BrandingProvider";
++import { useContext, useState } from "react";
++import { SlidersHorizontal, X, RotateCcw } from "lucide-react";
++import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
++
++const storageKey = "silo.home.mediaBar.v1";
++const looks = {
++  Classic: { height: 26.55, fade: 7, light: 96, position: 32 },
++  Cinematic: { height: 36, fade: 48, light: 100, position: 35 },
++};
++type Look = keyof typeof looks;
++const defaults = {
++  look: "Classic" as Look,
++  ...looks.Classic,
++  seconds: 8,
++  logo: true,
++  details: true,
++  overview: true,
++  rotate: true,
++};
++type Options = typeof defaults;
++const controls = [
++  ["height", "Height", 24, 46, "vw"],
++  ["fade", "Bottom fade", 0, 85, "%"],
++  ["light", "Brightness", 50, 115, "%"],
++  ["position", "Vertical focus", 0, 100, "%"],
++  ["seconds", "Slide duration", 4, 30, "s"],
++] as const;
++const switches = [
++  ["logo", "Title artwork"],
++  ["details", "Metadata"],
++  ["overview", "Synopsis"],
++  ["rotate", "Auto-rotate"],
++] as const;
++function parseOptions(raw?: string | null): Options | null {
++  const next = { ...defaults };
++  try {
++    const saved = JSON.parse(raw || "null");
++    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
++    if (saved?.look === "Cinematic") Object.assign(next, { look: "Cinematic" }, looks.Cinematic);
++    for (const [key, , min, max] of controls)
++      if (Number.isFinite(saved?.[key])) next[key] = Math.min(max, Math.max(min, saved[key]));
++    for (const [key] of switches) if (typeof saved?.[key] === "boolean") next[key] = saved[key];
++  } catch {
++    return null;
++  }
++  return next;
++}
++function personalOptions() {
++  try {
++    return parseOptions(localStorage.getItem(storageKey));
++  } catch {
++    return null;
++  }
++}
++export function readOptions() {
++  return personalOptions() ?? defaults;
++}
++export function useMediaBarOptions(enabled: boolean) {
++  const { mediaBar } = useContext(BrandingContext);
++  const [personal, setPersonal] = useState(() => (enabled ? personalOptions() : null));
++  const options = enabled ? (personal ?? parseOptions(mediaBar) ?? defaults) : defaults;
++  const [open, setOpen] = useState(false);
++  const [saved, setSaved] = useState(true);
++  function persist(next: Options | null) {
++    setPersonal(next);
++    try {
++      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
++      else localStorage.removeItem(storageKey);
++      setSaved(true);
++    } catch {
++      setSaved(false);
++    }
++  }
++  return {
++    options,
++    open,
++    setOpen,
++    saved,
++    custom: !!personal,
++    reset: () => persist(null),
++    update: (values: Partial<Options>) => persist({ ...options, ...values }),
++  };
++}
++function MediaBarControls({
++  options,
++  update,
++  onRotationChange,
++}: {
++  options: Options;
++  update: (change: Partial<Options>) => void;
++  onRotationChange: () => void;
++}) {
++  return (
++    <>
++      <div className="my-3 grid grid-cols-2 gap-2">
++        {(Object.keys(looks) as Look[]).map((look) => (
++          <button
++            type="button"
++            key={look}
++            aria-pressed={options.look === look}
++            className="mb-look"
++            onClick={() => update({ look, ...looks[look] })}
++          >
++            <span aria-hidden="true" data-look={look} />
++            {look}
++          </button>
++        ))}
++      </div>
++      <div className="space-y-3">
++        {controls.map(([key, label, min, max, unit]) => (
++          <label key={key} className="block">
++            <span className="flex justify-between">
++              {label}
++              <span className="text-muted-foreground tabular-nums">
++                {options[key]}
++                {unit}
++              </span>
++            </span>
++            <input
++              type="range"
++              aria-label={label}
++              aria-valuetext={options[key] + unit}
++              min={min}
++              max={max}
++              step={key === "height" ? 0.05 : 1}
++              value={options[key]}
++              onChange={(e) => update({ [key]: e.target.valueAsNumber })}
++              className="accent-primary block h-4 w-full cursor-pointer"
++            />
++          </label>
++        ))}
++      </div>
++      <div className="border-border my-3 grid grid-cols-2 gap-2 border-y py-3">
++        {switches.map(([key, label]) => (
++          <label key={key} className="flex cursor-pointer items-center gap-2 text-xs">
++            <input
++              type="checkbox"
++              className="accent-primary size-4"
++              checked={options[key]}
++              onChange={(e) => {
++                if (key === "rotate") onRotationChange();
++                update({ [key]: e.target.checked });
++              }}
++            />
++            {label}
++          </label>
++        ))}
++      </div>
++    </>
++  );
++}
++export function MediaBarDefaults({
++  value,
++  onChange,
++}: {
++  value: string;
++  onChange: (v: string) => void;
++}) {
++  const options = parseOptions(value) ?? defaults;
++  return (
++    <div className="max-w-lg">
++      <p className="text-muted-foreground text-sm">
++        Applies across web skins. Anyone who customizes the bar on Home keeps their own settings in
++        that browser until they choose “Use server defaults”.
++      </p>
++      <MediaBarControls
++        options={options}
++        update={(change) => onChange(JSON.stringify({ ...options, ...change }))}
++        onRotationChange={() => {}}
++      />
++      <button
++        type="button"
++        className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md p-2 text-sm"
++        onClick={() => onChange("")}
++      >
++        <RotateCcw size={14} />
++        Restore built-in Classic
++      </button>
++    </div>
++  );
++}
++export function MediaBarSettings({
++  bar,
++  onRotationChange,
++}: {
++  bar: ReturnType<typeof useMediaBarOptions>;
++  onRotationChange: () => void;
++}) {
++  const { options, open, setOpen, saved, update } = bar;
++  return (
++    <Popover open={open} onOpenChange={setOpen}>
++      <PopoverTrigger asChild>
++        <button
++          type="button"
++          className="mb-config"
++          aria-label="Customize media bar"
++          title="Customize media bar"
++        >
++          <SlidersHorizontal size={17} />
++        </button>
++      </PopoverTrigger>
++      <PopoverContent
++        align="end"
++        collisionPadding={12}
++        aria-label="Media bar settings"
++        className="w-[min(340px,calc(100vw-24px))] p-4 text-sm"
++      >
++        <div className="flex items-center justify-between">
++          <strong className="text-base">Media bar</strong>
++          <button
++            type="button"
++            className="hover:bg-muted cursor-pointer rounded-full p-2"
++            aria-label="Close settings"
++            onClick={() => setOpen(false)}
++          >
++            <X size={16} />
++          </button>
++        </div>
++        <MediaBarControls options={options} update={update} onRotationChange={onRotationChange} />
++        <div className="flex items-center justify-between gap-2 text-xs">
++          <span className="text-muted-foreground" role="status">
++            {saved
++              ? bar.custom
++                ? "Personal settings"
++                : "Following server"
++              : "Storage unavailable"}
++          </span>
++          <button
++            type="button"
++            className="hover:bg-muted flex cursor-pointer items-center gap-1 rounded-md p-2"
++            onClick={() => {
++              onRotationChange();
++              bar.reset();
++            }}
++          >
++            <RotateCcw size={14} />
++            Use server defaults
++          </button>
++        </div>
++      </PopoverContent>
++    </Popover>
++  );
++}
+diff --git a/web/src/components/mediaBar.css b/web/src/components/mediaBar.css
+new file mode 100644
+index 0000000..7daf326
+--- /dev/null
++++ b/web/src/components/mediaBar.css
+@@ -0,0 +1,332 @@
++.home-hero[data-media-bar] {
++  --inset: var(--abyss-gutter, clamp(16px, 3.7vw, 80px));
++  margin-inline: var(--inset);
++  width: calc(100% - 2 * var(--inset));
++
++  border: 0;
++  border-radius: 0;
++  color: white;
++  background: #151515;
++  text-shadow: 0 1px 5px #0009;
++  & > :is(.hero-gradient, .ambient-glow, .hero-vignette, .hero-gradient-left) {
++    display: none;
++  }
++  &::after {
++    content: "";
++    position: absolute;
++    inset: 0;
++    pointer-events: none;
++  }
++  & > .mb-copy {
++    padding: 30px 4.35% clamp(34px, 3.4vw, 64px) !important;
++  }
++  & .mb-copy .max-w-3xl {
++    max-width: min(560px, 78%);
++    font-size: 14px;
++    line-height: 20px;
++  }
++  & .mb-copy .h-20 {
++    height: clamp(76px, 6.6vw, 116px);
++    width: 235px;
++    max-width: 100%;
++    margin-bottom: 8px;
++  }
++  & .mb-copy .h-20 img {
++    object-position: center;
++    filter: drop-shadow(0 2px 6px #0006);
++  }
++  & .mb-copy h1:not(.sr-only) {
++    font-size: clamp(26px, 3vw, 56px);
++    line-height: 1.09;
++    margin-bottom: 12px;
++  }
++  & .mb-spec,
++  & .mb-spec span {
++    display: flex;
++    align-items: center;
++    gap: 5px;
++  }
++  & .mb-spec {
++    gap: 11px;
++    flex-wrap: wrap;
++    margin-bottom: 4px;
++  }
++  & .mb-spec span + span:before {
++    content: "";
++    width: 7px;
++    height: 7px;
++    background: #fff9;
++    border-radius: 50%;
++    margin-inline-end: 6px;
++  }
++  & .mb-spec b {
++    font-size: 11px;
++    line-height: 15px;
++    background: #c95100;
++    border: 1px solid #ffb651;
++    padding: 0 6px;
++    border-radius: 3px;
++  }
++  & .mb-copy .mb-7 {
++    margin: 4px 0 0;
++  }
++  & .mb-copy p {
++    color: white;
++    font-size: 15px;
++    line-height: 20px;
++    -webkit-line-clamp: 2;
++  }
++  & .mb-actions {
++    margin-top: 16px;
++    gap: 8px;
++  }
++  & .mb-actions > *,
++  & .mb-nav button {
++    display: inline-flex;
++    justify-content: center;
++    align-items: center;
++    cursor: pointer;
++    color: white;
++    background: var(--abyss-chip, #0007);
++    backdrop-filter: var(--abyss-frost, blur(10px));
++    border: 1px solid #fff5;
++    border-radius: var(--abyss-radius, 12px);
++    width: 42px;
++    height: 42px;
++  }
++  & .mb-actions svg {
++    width: 20px;
++    height: 20px;
++    stroke-width: 3;
++  }
++  & .mb-actions > a:first-child {
++    background: var(--abyss-accent, white);
++    color: #080808;
++    width: auto;
++    min-width: 84px;
++    padding-inline: 13px;
++    gap: 8px;
++    font-weight: 700;
++    font-size: 15px;
++    text-shadow: none;
++  }
++  & .mb-actions a:first-child svg {
++    width: 15px;
++  }
++  & .mb-actions > a:nth-child(2) {
++    order: -1;
++  }
++  & .mb-actions [aria-pressed="true"] {
++    color: #ff5263;
++  }
++  & .mb-nav {
++    position: absolute;
++    inset-inline-end: 3.4%;
++    top: 46%;
++    z-index: 20;
++  }
++  & .mb-nav div {
++    display: flex;
++    justify-content: center;
++    gap: 6px;
++  }
++  & .mb-nav button {
++    width: 35px;
++    height: 35px;
++    border-radius: 50%;
++    border: 0;
++    background: #0006;
++  }
++  & .mb-nav svg {
++    width: 16px;
++  }
++  & .mb-nav div + div {
++    gap: 0;
++  }
++  & .mb-nav div + div button {
++    width: 18px;
++    height: 20px;
++    background: none;
++    backdrop-filter: none;
++  }
++  & .mb-nav div + div button:before {
++    content: "";
++    background: #fff7;
++    width: 8px;
++    height: 8px;
++    border-radius: 50%;
++  }
++  & .mb-nav div + div button[aria-current="true"]:before {
++    width: 13px;
++    height: 13px;
++    background: white;
++  }
++  & .mb-pause {
++    position: absolute;
++    top: -41px;
++    inset-inline-end: 7px;
++    opacity: 0;
++  }
++  &:is(:hover, :focus-within) .mb-pause {
++    opacity: 1;
++  }
++  & :is(button, a):hover {
++    filter: brightness(1.3);
++    transform: scale(1.06);
++  }
++  & :focus-visible {
++    outline: 2px solid white;
++    outline-offset: 2px;
++  }
++}
++@media (max-width: 760px) {
++  .home-hero[data-media-bar] {
++    margin-inline: 0;
++    width: 100%;
++
++    & .mb-copy .max-w-3xl {
++      max-width: 100%;
++    }
++    & .mb-copy {
++      padding-top: 104px !important;
++    }
++    & .mb-nav {
++      top: 12px;
++    }
++    & .mb-nav .mb-pause {
++      top: 0;
++      inset-inline-end: 100%;
++      opacity: 1;
++    }
++  }
++}
++/* The bar follows the active skin's surface and spacing. Keep the fade
++   inside the hero so that rows retain their own focus and hover area. */
++.home-hero[data-media-bar] {
++  min-height: clamp(330px, var(--bar-height), calc(var(--bar-scale) * 19.2px));
++  & > [aria-roledescription] img {
++    --hero-backdrop-brightness: var(--bar-light);
++    --hero-backdrop-saturate: 1;
++    object-position: center var(--bar-position);
++  }
++  &::after {
++    background:
++      linear-gradient(to top, var(--background) 0%, transparent var(--bar-fade)),
++      linear-gradient(90deg, #070707a8, #08080855 43%, transparent 80%),
++      linear-gradient(0deg, #0003, transparent);
++  }
++  & .mb-config {
++    position: absolute;
++    z-index: 21;
++    inset-block-start: 16px;
++    inset-inline-end: 3.4%;
++    height: 36px;
++    width: 36px;
++    display: grid;
++    place-items: center;
++    cursor: pointer;
++    border-radius: 50%;
++    color: white;
++    background: #08080885;
++    backdrop-filter: blur(12px);
++    border: 1px solid #ffffff36;
++  }
++  @media (hover: hover) and (pointer: fine) {
++    &:not(:hover, :focus-within) .mb-config:not([data-state="open"]) {
++      opacity: 0;
++    }
++  }
++}
++.home-hero[data-media-bar="Cinematic"] {
++  margin-inline: 0;
++  width: 100%;
++  &::after {
++    background:
++      linear-gradient(to top, var(--background) 0%, transparent var(--bar-fade)),
++      linear-gradient(to right, rgb(9 9 11 / 94%), rgb(10 10 12 / 67%) 28%, transparent 74%),
++      linear-gradient(to top, #0004, transparent 64%);
++  }
++  &:dir(rtl)::after {
++    transform: scaleX(-1);
++  }
++  & > .mb-copy {
++    padding-inline: var(--abyss-gutter, clamp(22px, 4vw, 84px)) !important;
++    padding-bottom: clamp(38px, 4vw, 80px) !important;
++  }
++  & .mb-copy .h-20 img {
++    object-position: left center;
++  }
++  &:dir(rtl) .mb-copy .h-20 img {
++    object-position: right center;
++  }
++  & .mb-actions > * {
++    border-radius: 999px;
++  }
++  & .mb-copy p {
++    line-height: 1.55;
++  }
++}
++@media (max-width: 760px) {
++  .home-hero[data-media-bar] {
++    min-height: calc(370px + (var(--bar-scale) - 26.55) * 6px);
++    & .mb-config {
++      inset-inline-start: 14px;
++      inset-inline-end: auto;
++      top: 12px;
++    }
++    &::after {
++      background:
++        linear-gradient(to top, var(--background), transparent var(--bar-fade)),
++        linear-gradient(to top, #000c 20%, #0007 65%, transparent);
++    }
++  }
++}
++.mb-look {
++  padding: 6px 6px 8px;
++  border-radius: 12px;
++  border: 1px solid var(--border);
++  font-size: 13px;
++  cursor: pointer;
++  & span {
++    display: block;
++    height: 48px;
++    border-radius: 7px;
++    margin-bottom: 6px;
++    background:
++      linear-gradient(90deg, #14151f, transparent),
++      linear-gradient(150deg, #44446a, #f1ab81 60%, #645997);
++    position: relative;
++    overflow: hidden;
++    &::before {
++      content: "";
++      position: absolute;
++      inset: 8px;
++      border: 1px solid #fff9;
++      background: #130f2355;
++    }
++    &[data-look="Cinematic"]::before {
++      inset: 0;
++      border: none;
++      background: linear-gradient(transparent 25%, #13131c);
++    }
++    &::after {
++      content: "";
++      position: absolute;
++      bottom: 17px;
++      left: 15px;
++      width: 27%;
++      height: 3px;
++      background: white;
++      box-shadow: 0 5px #fff6;
++    }
++  }
++  &[aria-pressed="true"] {
++    border-color: currentColor;
++    background: var(--muted);
++    font-weight: 600;
++  }
++}
++
++html[data-high-contrast="true"] .home-hero[data-media-bar]::after {
++  background: #000c;
++}
+diff --git a/web/src/contexts/BrandingProvider.tsx b/web/src/contexts/BrandingProvider.tsx
+index 3c031d2..664d8d2 100644
+--- a/web/src/contexts/BrandingProvider.tsx
++++ b/web/src/contexts/BrandingProvider.tsx
+@@ -1,3 +1,4 @@
++import "@/styles/abyss.css";
+ import { createContext, useEffect } from "react";
+ import type { ReactNode } from "react";
+ import { useQuery } from "@tanstack/react-query";
+@@ -18,6 +19,8 @@ const SERVER_DEFAULT_LOGIN_SUBTITLE = "Sign in with an existing account.";
+ 
+ /** Raw shape of GET /theme/branding. All fields optional / additive. */
+ interface BrandingApiResponse {
++  web_skin?: string;
++  media_bar?: string;
+   server_name?: string;
+   login_subtitle?: string;
+   accent_color?: string;
+@@ -29,6 +32,7 @@ interface BrandingApiResponse {
+ }
+ 
+ export interface BrandingContextValue {
++  mediaBar?: string;
+   serverName: string;
+   /** The subtitle an administrator set; empty when unset. `useServerBranding` supplies the translated default. */
+   loginSubtitle: string;
+@@ -63,6 +67,7 @@ export const BrandingContext = createContext<BrandingContextValue>(DEFAULT_BRAND
+ 
+ function mapResponse(data: BrandingApiResponse | undefined): BrandingContextValue {
+   return {
++    mediaBar: data?.media_bar,
+     serverName: data?.server_name || DEFAULT_SERVER_NAME,
+     loginSubtitle:
+       data?.login_subtitle === SERVER_DEFAULT_LOGIN_SUBTITLE ? "" : data?.login_subtitle || "",
+@@ -132,13 +137,19 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
+   // arrives (or if it ultimately fails) `data` is undefined and mapResponse
+   // falls back to defaults, so the UI degrades gracefully without swallowing
+   // the error state.
+-  const { data } = useQuery({
++  const { data } = useQuery<BrandingApiResponse>({
+     queryKey: themeKeys.branding(),
+     queryFn: () => v2("GET /api/v2/theme/branding"),
+     staleTime: 5 * 60_000,
+   });
+ 
+   const value = mapResponse(data);
++  useEffect(() => {
++    if (!data) return;
++    const root = document.documentElement;
++    if (data.web_skin === "abyss") root.dataset.siloSkin = "abyss";
++    else delete root.dataset.siloSkin;
++  }, [data]);
+ 
+   useEffect(() => {
+     setAppDocumentTitle(value.serverName);
+diff --git a/web/src/pages/Home.tsx b/web/src/pages/Home.tsx
+index 16104ee..b78ff6f 100644
+--- a/web/src/pages/Home.tsx
++++ b/web/src/pages/Home.tsx
+@@ -337,7 +337,28 @@ export default function Home() {
+       return next;
+     });
+   };
+-  const heroSlot = renderHeroSlot(viewModel.hero, retrySection, refreshSection, sectionTitle, t);
++
++  const sources = viewModel.rows
++    .filter((row) => row.layout.section_type === "recently_added" && row.section)
++    .map((row) =>
++      row.section!.items.filter(
++        (item) => (item.type === "movie" || item.type === "series") && item.backdrop_url,
++      ),
++    );
++  const picks = new Map<string, ResolvedSection["items"][number]>();
++  for (let i = 0; i < Math.max(0, ...sources.map((row) => row.length)) && picks.size < 5; i++) {
++    for (const row of sources) {
++      const item = row[i];
++      if (item) picks.set(item.content_id, item);
++    }
++  }
++  const heroSlot =
++    viewModel.hero && viewModel.hero.state !== "empty" ? (
++      renderHeroSlot(viewModel.hero, retrySection, refreshSection, sectionTitle, t)
++    ) : picks.size ? (
++      <HeroBanner mediaBar items={Array.from(picks.values())} maxSlides={5} />
++    ) : null;
++
+   const hasHeroSlot = heroSlot !== null;
+   const rowPlaceholderHeight = carouselIntrinsicHeight(cardPresentation.poster_size);
+   // Rows count toward the eager budget by layout position: a loading or
+@@ -617,9 +638,10 @@ function renderHeroSlot(
+   if (hero.state === "ready" && hero.section) {
+     return (
+       <HeroBanner
++        mediaBar
+         items={hero.section.items}
+         libraryId={hero.section.library_id}
+-        maxSlides={hero.layout.item_limit}
++        maxSlides={Math.min(hero.layout.item_limit || 5, 5)}
+         onRefreshItems={() => refreshSection(hero.layout.id)}
+       />
+     );
+diff --git a/web/src/pages/admin-settings/AppearanceSettings.tsx b/web/src/pages/admin-settings/AppearanceSettings.tsx
+index 46d2f5e..0ba22c1 100644
+--- a/web/src/pages/admin-settings/AppearanceSettings.tsx
++++ b/web/src/pages/admin-settings/AppearanceSettings.tsx
+@@ -1,3 +1,4 @@
++import { MediaBarDefaults } from "@/components/MediaBarSettings";
+ import { useMemo, useState } from "react";
+ import { AlertTriangle, Check, ImageIcon, RotateCcw } from "lucide-react";
+ 
+@@ -68,6 +69,8 @@ const ACCENT_PRESETS = [
+   "#64748b",
+ ];
+ 
++const MEDIA_BAR_KEY = "branding.media_bar";
++const SKIN_KEY = "branding.web_skin";
+ const ACCENT_KEY = "branding.accent_color";
+ const OVERLAYS_ENABLED_KEY = "overlays.enabled";
+ const OVERLAY_DEFAULTS_KEY = "defaults.card_overlays";
+@@ -89,7 +92,7 @@ const TITLE_ART = SETTING_DEFINITIONS[SETTING_KEYS.UI_TITLE_ART];
+  */
+ const OVERLAY_KEYS = [OVERLAYS_ENABLED_KEY, OVERLAY_DEFAULTS_KEY];
+ const TITLE_ART_KEYS = [TITLE_ART_DEFAULT_KEY];
+-const KEYS = [ACCENT_KEY, ...OVERLAY_KEYS, ...TITLE_ART_KEYS];
++const KEYS = [SKIN_KEY, MEDIA_BAR_KEY, ACCENT_KEY, ...OVERLAY_KEYS, ...TITLE_ART_KEYS];
+ 
+ /**
+  * Silo's built-in overlay configuration, derived from the registry's own
+@@ -166,6 +169,98 @@ export default function AppearanceSettings() {
+       <SettingsPageHeader title={t("web.admin.settings.appearance.title")} />
+ 
+       <div className="flex-1 space-y-5">
++        <FieldGroup label="Web skin">
++          <fieldset className="space-y-3 py-4">
++            <legend className="text-muted-foreground text-sm">
++              Applies to everyone using Silo in a browser. Save to apply here. Refresh other tabs to
++              see the change.
++            </legend>
++            <div className="grid gap-3 sm:grid-cols-2">
++              {(
++                [
++                  [
++                    "default",
++                    "Default",
++                    "Cinema Dark with your server accent and standard spacing.",
++                  ],
++                  [
++                    "abyss",
++                    "Abyss",
++                    "Full-width desktop Home with floating navigation and a menu drawer.",
++                  ],
++                ] as const
++              ).map(([key, name, description]) => {
++                const abyss = key === "abyss";
++                const selected = (form.getValue(SKIN_KEY) === "abyss") === abyss;
++                return (
++                  <label
++                    key={key}
++                    className={cn(
++                      "relative flex cursor-pointer flex-col gap-2 rounded-2xl border p-3",
++                      selected
++                        ? "border-primary bg-accent"
++                        : "border-border bg-card hover:bg-accent/50",
++                    )}
++                  >
++                    <span
++                      aria-hidden="true"
++                      className="flex h-20 overflow-hidden rounded-xl bg-black"
++                    >
++                      <span
++                        className={cn(
++                          "flex flex-col gap-2 bg-white/15 p-2",
++                          abyss ? "m-2 w-5 rounded-full" : "w-1/4",
++                        )}
++                      >
++                        <span className="h-1 rounded-full bg-white/80" />
++                        <span className="h-1 rounded-full bg-white/40" />
++                        <span className="h-1 rounded-full bg-white/40" />
++                      </span>
++                      <span
++                        className={cn(
++                          "flex flex-1 flex-col justify-end bg-linear-to-tr from-black via-slate-800 to-orange-200/70",
++                          abyss ? "gap-3 px-5 py-2" : "gap-1 p-2",
++                        )}
++                      >
++                        <span
++                          className={cn(
++                            "h-2 w-1/4 rounded-full",
++                            abyss ? "bg-white" : "bg-primary",
++                          )}
++                        />
++                        <span className={cn("flex", abyss ? "gap-3" : "gap-1")}>
++                          {[1, 2, 3, 4].map((n) => (
++                            <span key={n} className="h-5 flex-1 rounded bg-white/30" />
++                          ))}
++                        </span>
++                      </span>
++                    </span>
++                    <span className="flex items-center gap-2 font-semibold">
++                      <input
++                        type="radio"
++                        name="web-skin"
++                        value={key}
++                        checked={selected}
++                        onChange={() => form.setValue(SKIN_KEY, abyss ? "abyss" : "")}
++                      />
++                      {name}
++                    </span>
++                    <span className="text-muted-foreground text-sm">{description}</span>
++                  </label>
++                );
++              })}
++            </div>
++            <p className="text-muted-foreground text-xs">
++              High contrast takes priority. Choosing Default restores the saved accent.
++            </p>
++          </fieldset>
++        </FieldGroup>
++        <FieldGroup label="Media bar defaults">
++          <MediaBarDefaults
++            value={form.getValue(MEDIA_BAR_KEY)}
++            onChange={(value) => form.setValue(MEDIA_BAR_KEY, value)}
++          />
++        </FieldGroup>
+         <FieldGroup label={t("web.admin.settings.appearance.logos.group")}>
+           {!assetStorageAvailable && (
+             <div className="mt-3 flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
+diff --git a/web/src/styles/abyss.css b/web/src/styles/abyss.css
+new file mode 100644
+index 0000000..a57f632
+--- /dev/null
++++ b/web/src/styles/abyss.css
+@@ -0,0 +1,559 @@
++/*
++  Abyss for Silo Web   /   2.0.0   /   unofficial
++  Inspired by Om Gupta's Abyss for Jellyfin (MIT, notice below).
++  https://github.com/AumGupta/abyss-jellyfin
++
++  Built into the web app. Admin > Appearance > Web skin.
++*/
++@media screen and (forced-colors: none) {
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) {
++    --abyss-accent: #f5f5f7;
++    --abyss-radius: 12px;
++    --abyss-blur: 15px;
++    --abyss-drawer-gap: 16px;
++
++    --abyss-ink: #121212;
++    --abyss-edge: rgb(245 245 247 / 16%);
++    --abyss-glint: inset 0 1px 0 rgb(255 255 255 / 6%);
++    --abyss-float: var(--abyss-glint), 0 14px 42px -12px rgb(0 0 0 / 50%);
++    --abyss-fast: cubic-bezier(.16, 1, .3, 1);
++    --abyss-frost: blur(var(--abyss-blur)) saturate(1.16);
++    --abyss-glass: #242424;
++    --abyss-menu: #252525;
++    --abyss-tile: #272727;
++    --abyss-chip: #222;
++    --abyss-header: #171717;
++
++    /* Use Silo's bundled font when Google Sans isn't installed locally. */
++    --font-body: "Google Sans", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
++    --font-display: var(--font-body);
++    --background: #101010;
++    --foreground: #f5f5f7;
++    --card: #1a1a1a;
++    --card-foreground: var(--foreground);
++    --popover: #232323;
++    --popover-foreground: var(--foreground);
++    --muted: #202020;
++    --muted-foreground-base: #b8b8bd;
++    --secondary: #303030;
++    --secondary-foreground: #ebebee;
++    --surface-base: #1c1c1c;
++    --surface-hover-base: #323232;
++    --surface-raised-base: #292929;
++    --accent-base: #363636;
++    --accent-foreground: var(--foreground);
++    --border-base: #343434;
++    --input-base: #79797e;
++    --ring: var(--abyss-accent);
++    --primary: var(--abyss-accent);
++    --primary-hover: #fff;
++    --primary-text: var(--abyss-accent);
++    --primary-mark: var(--abyss-accent);
++    --primary-foreground: var(--abyss-ink);
++    --accent-on-dark: var(--abyss-accent);
++    --accent-on-dark-foreground: var(--abyss-ink);
++    --sidebar: #202020;
++    --sidebar-foreground: var(--foreground);
++    --sidebar-primary: var(--primary);
++    --sidebar-primary-foreground: var(--primary-foreground);
++    --sidebar-accent: #414142;
++    --sidebar-accent-foreground: #fff;
++    --sidebar-border: #444;
++    --sidebar-section-divider: #595959;
++    --sidebar-ring: var(--ring);
++    --hud-paper: var(--foreground);
++    --hud-ash: #c2c2c6;
++    --hud-lamp: var(--primary);
++    --hud-lamp-ink: var(--primary-foreground);
++    --hud-panel: var(--abyss-menu);
++    --hud-glass: var(--abyss-chip);
++    --hud-hairline: var(--abyss-edge);
++    --hud-ease: var(--abyss-fast);
++    --ease-gentle: var(--abyss-fast);
++    --hero-text-shadow: 0 3px 24px rgb(0 0 0 / 48%);
++    accent-color: var(--primary);
++    scrollbar-color: #777 transparent;
++  }
++
++  /* Opaque defaults also work on systems without backdrop-filter. */
++  @supports (backdrop-filter: blur(1px)) {
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) {
++      --abyss-glass: rgb(42 42 42 / 69%);
++      --abyss-menu: rgb(34 34 35 / 92%);
++      --abyss-tile: rgb(42 42 42 / 88%);
++      --abyss-chip: rgb(18 18 20 / 64%);
++      --abyss-header: rgb(16 16 16 / 74%);
++    }
++  }
++  @media (prefers-reduced-transparency: reduce) {
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) {
++      --abyss-frost: none;
++      --abyss-glass: #222;
++      --abyss-menu: #212121;
++      --abyss-tile: #262626;
++      --abyss-chip: #1d1d1d;
++      --abyss-header: #161616;
++    }
++  }
++
++  /* Keep the moving 260px frame and 64px rail in sync with the app.
++     Only the open desktop drawer gets a horizontal inset. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-inner {
++    background: var(--abyss-glass);
++    backdrop-filter: var(--abyss-frost);
++    box-shadow: inset 0 0 0 1px var(--abyss-edge);
++  }
++  @media (min-width: 64rem) {
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) aside.sidebar-surface {
++      margin-block: min(var(--abyss-drawer-gap), 2.5vh);
++      border: 0;
++      border-radius: 0;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) aside.sidebar-surface:not([data-collapsed="true"]) > .sidebar-inner {
++      margin-inline-start: var(--abyss-drawer-gap);
++      inline-size: calc(100% - var(--abyss-drawer-gap));
++      border-radius: 32px;
++      overflow: hidden;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) aside.sidebar-surface[data-collapsed="true"] {
++      border-start-end-radius: 28px;
++      border-end-end-radius: 28px;
++    }
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-nav :is(li > a, .sidebar-libraries li > div.relative),
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-footer > :is(a, button) {
++    border-radius: var(--abyss-radius);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.sidebar-nav, .sidebar-footer) a[aria-current="page"] {
++    color: #fff;
++    font-weight: var(--font-weight-semibold, 600);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.sidebar-nav, .sidebar-footer) li > a[aria-current="page"] {
++    background: rgb(245 245 247 / 14%);
++    box-shadow: var(--abyss-glint);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-nav li > a > svg,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-nav .sidebar-libraries a > span:first-child > svg {
++    border-radius: 50%;
++    background: rgb(245 245 247 / 12%);
++    box-shadow: 0 0 0 5px rgb(245 245 247 / 12%);
++    flex-shrink: 0;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-nav a[aria-current="page"] > svg {
++    background: var(--primary);
++    color: var(--primary-foreground);
++    box-shadow: 0 0 0 5px var(--primary);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-footer {
++    border-color: var(--abyss-edge);
++    background: rgb(0 0 0 / 10%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .mobile-header {
++    background: var(--abyss-tile);
++    backdrop-filter: var(--abyss-frost);
++    border-radius: 26px;
++    border-color: var(--abyss-edge);
++    box-shadow: var(--abyss-float);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .library-marquee-header:not(.is-overlay),
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .library-marquee-header.is-overlay[data-scrolled="true"] {
++    background: var(--abyss-header);
++    backdrop-filter: var(--abyss-frost);
++    border-color: transparent;
++  }
++
++  /* Library navigation, regular tab strips and Radix tabs. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.marquee-tab-bar, .tab-bar, [data-slot="tabs-list"]) {
++    border-radius: 999px;
++    background: var(--abyss-tile);
++    backdrop-filter: var(--abyss-frost);
++    border-color: transparent;
++    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%), 0 4px 28px rgb(0 0 0 / 12%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) [data-slot="tabs-list"][data-orientation="vertical"] {
++    border-radius: 20px;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.marquee-tab-trigger, .tab-item, [data-slot="tabs-trigger"]) {
++    border-radius: 999px;
++    color: #dddde1;
++    border-color: transparent;
++    background: transparent;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.marquee-tab-trigger, [data-slot="tabs-trigger"])[data-state="active"],
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .tab-bar .tab-active {
++    background: var(--primary);
++    color: var(--primary-foreground);
++    font-weight: var(--font-weight-semibold, 600);
++    box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) [data-slot="tabs-trigger"][data-state="active"]::after {
++    opacity: 0;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.marquee-tab-trigger, .tab-item, [data-slot="tabs-trigger"]):focus-visible {
++    outline: 2px solid #fff;
++    outline-offset: 2px;
++  }
++
++  /* Silo's own Featured carousel and detail page. Preserve the slide timer,
++     logo sizing, title language, backdrop image and tap targets. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .home-hero {
++    --hero-backdrop-brightness: .86;
++    --hero-backdrop-saturate: 1.04;
++    border-bottom-color: transparent;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .home-hero .hero-gradient {
++    background: linear-gradient(to top, var(--background) 0%,
++      rgb(16 16 16 / 84%) 13%, rgb(16 16 16 / 38%) 35%, transparent 72%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.home-hero, .item-detail-hero) .hero-meta-track {
++    gap: .38rem;
++    color: #fff;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.home-hero, .item-detail-hero) .hero-meta-track > span,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .item-detail-hero .metadata-badge {
++    padding: .22em .75em;
++    border-radius: 999px;
++    color: #fff;
++    background: var(--abyss-chip);
++    box-shadow: inset 0 0 0 1px var(--abyss-edge);
++    letter-spacing: .01em;
++    font-weight: var(--font-weight-medium, 500);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.home-hero, .item-detail-hero) .hero-meta-track > span + span::before {
++    content: none;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .home-hero .hero-progress-rail > span,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .progress-fill {
++    background: var(--primary);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.pill-primary, .detail-action-bar .bg-primary, .media-card-play-trigger) {
++    background-color: var(--primary);
++    color: var(--primary-foreground);
++    border-radius: 999px;
++    box-shadow: 0 3px 15px rgb(0 0 0 / 20%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .pill-glass {
++    color: #fff;
++    background: var(--abyss-glass);
++    backdrop-filter: var(--abyss-frost);
++    border-color: var(--abyss-edge);
++    box-shadow: var(--abyss-glint);
++  }
++  /* Detail actions use a solid blend to avoid recompositing the full hero. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .detail-action-bar .glass-subtle {
++    background: #303030;
++    border-color: var(--abyss-edge);
++    border-radius: 999px;
++    box-shadow: var(--abyss-glint);
++  }
++
++  /* Match the clipping link to the poster. Leave artwork badges and
++     the progress bar clear, including in Continue Watching. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card-image,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card a.overflow-hidden:has(> .media-card-image) {
++    border-radius: var(--abyss-radius);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card-image {
++    border-color: transparent;
++    box-shadow: none;
++    background-color: var(--card);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.media-card, .media-card-longpress):focus-within .media-card-image {
++    border-color: var(--primary);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card .bidi-text.truncate.font-semibold,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card-longpress .bidi-text.truncate.font-semibold {
++    letter-spacing: -.012em;
++    font-weight: var(--font-weight-medium, 500);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-carousel h2,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .page-title {
++    letter-spacing: -.025em;
++    font-weight: var(--font-weight-semibold, 600);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-carousel > div > button:has(> :is(.lucide-chevron-left, .lucide-chevron-right)) {
++    background: var(--abyss-chip);
++    border-radius: 50%;
++    box-shadow: inset 0 0 0 1px var(--abyss-edge);
++    color: #fff;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card-play-trigger {
++    box-shadow: 0 3px 20px rgb(0 0 0 / 35%);
++  }
++
++  /* Translucency is confined to raised controls. Search results, video
++     surfaces, scroll containers and the media grid keep their normal layers. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.auth-card, [data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.search-paint-surface) {
++    background-color: var(--abyss-menu);
++    backdrop-filter: var(--abyss-frost);
++    border-color: var(--abyss-edge);
++    border-radius: calc(var(--abyss-radius) * 2);
++    box-shadow: var(--abyss-float);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"]) {
++    background-color: rgb(0 0 0 / 56%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"],
++       [data-slot="popover-content"], [data-slot="select-content"], .hud-panel):not(.search-paint-surface) {
++    background-color: var(--abyss-menu);
++    backdrop-filter: var(--abyss-frost);
++    border-color: var(--abyss-edge);
++    border-radius: calc(var(--abyss-radius) + 5px);
++    box-shadow: var(--abyss-float);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is([data-slot="dropdown-menu-item"], [data-slot="select-item"]) {
++    border-radius: calc(var(--abyss-radius) - 3px);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
++    border-radius: var(--abyss-radius);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is([data-slot="input"][type="search"], .auth-card [data-slot="button"][type="submit"],
++       [data-slot="dialog-footer"] [data-slot="button"], .hud-glass-btn) {
++    border-radius: 999px;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.hud-preview, .hud-chapter-thumb, .hud-card) {
++    border-radius: var(--abyss-radius);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .hud-glass-btn {
++    border-color: var(--abyss-edge);
++    box-shadow: var(--abyss-glint);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .hud-play-btn {
++    background-color: var(--primary);
++    color: var(--primary-foreground);
++  }
++
++  /* Follow Silo's mouse detection so touch doesn't leave a stuck hover. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] :is(.media-card, .media-card-longpress):hover .media-card-image {
++    border-color: rgb(245 245 247 / 44%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] .sidebar-nav li > a:not([aria-current]):hover,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] :is(.marquee-tab-trigger, [data-slot="tabs-trigger"]):not([data-state="active"]):hover,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] .tab-item:not(.tab-active):hover {
++    color: #fff;
++    background: rgb(255 255 255 / 9%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] .pill-glass:hover {
++    background: rgb(65 65 68 / 92%);
++    border-color: rgb(255 255 255 / 32%);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] :is(.pill-primary, .hud-play-btn, .media-card-play-trigger):hover {
++    background-color: var(--primary-hover);
++    box-shadow: 0 0 20px rgb(255 255 255 / 24%);
++  }
++  @media (prefers-reduced-motion: no-preference) {
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) :is(.marquee-tab-trigger, .tab-item, [data-slot="tabs-trigger"], .pill, .media-card-image) {
++      transition: color 180ms ease, background-color 190ms ease,
++        border-color 180ms ease, box-shadow 240ms var(--abyss-fast),
++        transform 280ms var(--abyss-fast);
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card-image img:not([data-card-overlays] img) {
++      transition: transform 500ms var(--abyss-fast), filter 320ms ease, opacity 220ms ease;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] .media-card:hover .media-card-image img:not([data-card-overlays] img) {
++      transform: scale(1.035);
++      filter: brightness(1.04);
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"])[data-fine-pointer="true"] .pill-primary:hover {
++      transform: scale(1.03);
++    }
++    /* Only animate the first few rows directly after a home banner. */
++    @keyframes abyss-silo-enter {
++      from { opacity: .35; translate: 0 8px; }
++      to { opacity: 1; translate: 0 0; }
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .home-hero ~ .media-carousel:nth-child(-n+4) {
++      animation: abyss-silo-enter 360ms var(--abyss-fast) backwards;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .home-hero ~ .media-carousel:nth-child(3) { animation-delay: 50ms; }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .home-hero ~ .media-carousel:nth-child(4) { animation-delay: 100ms; }
++  }
++  @media (prefers-reduced-motion: reduce) {
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .pill-primary:hover,
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .media-card:hover .media-card-image img:not([data-card-overlays] img) {
++      transform: none;
++      transition: none;
++    }
++  }
++  /* SPACING START. These changes don't alter Silo's measured card widths,
++     grid column counts, row virtualization or carousel transforms. */
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) {
++    --abyss-gutter: clamp(20px, 5vw, 84px);
++    --abyss-row: clamp(46px, 4.6vw, 86px);
++    --abyss-gap: clamp(18px, 1.9vw, 34px);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .home-hero > .items-end.px-4,
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel > .px-4.mb-5 {
++    padding-inline: var(--abyss-gutter);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel .embla__viewport.pe-4 {
++    padding-inline-end: var(--abyss-gutter);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel .embla__container.ps-4 {
++    padding-inline-start: var(--abyss-gutter);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel .embla__container.gap-4 {
++    column-gap: var(--abyss-gap);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel > .mb-5 {
++    margin-block-end: clamp(22px, 1.7vw, 32px);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .space-y-10 > .media-carousel:not(:last-child) {
++    margin-block-end: var(--abyss-row);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .space-y-10 > .home-hero {
++    margin-block-end: clamp(38px, 3.6vw, 68px);
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel .media-card > .pt-3 {
++    padding-block-start: .9rem;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .media-carousel .media-card .text-muted-foreground.uppercase {
++    text-transform: none;
++    letter-spacing: .035em;
++    line-height: 1.6;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .home-hero .hero-meta-track {
++    gap: .48rem;
++    margin-block-end: 1.45rem;
++  }
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .home-hero .pill {
++    padding-inline: clamp(1.2rem, 2vw, 2.25rem);
++    min-height: 2.9rem;
++  }
++  @media (min-width: 64rem) {
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .home-hero > .items-end.px-4 {
++      padding-block-end: clamp(4.75rem, 6vw, 8rem);
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .home-hero .max-w-3xl {
++      max-inline-size: min(47vw, 44rem);
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .home-hero .hero-meta-track {
++      margin-block-end: 1.7rem;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .library-marquee-header {
++      --marquee-pad-x: var(--abyss-gutter);
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) main.sidebar-main-stage .hero-meta-track + .mb-7 {
++      line-height: 1.7;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-nav li + li {
++      margin-block-start: .38rem;
++    }
++    html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) .sidebar-nav li > a {
++      gap: 1rem;
++      padding-block: .94rem;
++      font-size: .9rem;
++    }
++  }
++  /* SPACING END */
++
++
++}
++
++/* Original Abyss theme
++MIT License
++
++Copyright (c) 2026 Om Gupta
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++*/
++
++.abyss-links, .abyss-back { display:none }
++@media screen and (min-width:64rem) and (forced-colors:none) {
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) [data-abyss-home] {
++    --abyss-gutter:clamp(38px,3.87vw,88px);
++    --abyss-gap:clamp(19px,1.78vw,34px);
++    --abyss-row:clamp(40px,3.4vw,66px);
++    --abyss-radius:10px;
++    --app-sidebar-offset:0px;
++    & > :is(.desktop-drawer,.desktop-activity,.blur-3xl) {display:none}
++    & > main.sidebar-main-stage {margin-inline-start:0;transform:none}
++    & .mobile-header {
++      display:grid; grid-template-columns:1fr auto 1fr; margin:0; padding:22px 2vw 20px;
++      background:none; border:none; box-shadow:none; backdrop-filter:none; pointer-events:none;
++      border-radius:0; transform:none;
++    }
++    & .mobile-header > * {pointer-events:auto;justify-self:start;gap:8px}
++    & .mobile-header > div:first-child > a {display:none}
++    & .mobile-header > div:last-child {justify-self:end}
++    & .mobile-header > div > :is(button,a[aria-label]):not([href="/settings"]) {
++      display:grid;place-items:center; width:38px;height:38px;
++      border-radius:12px; background:var(--abyss-glass); backdrop-filter:var(--abyss-frost);color:#ddd;
++    }
++    & .mobile-header .abyss-back:disabled {opacity:.55}
++    & .mobile-header > div > :is(button,a):hover {color:white;background:#444}
++    & .abyss-links {display:flex;justify-self:center;padding:5px;gap:2px;border-radius:32px;
++      background:var(--abyss-glass);backdrop-filter:var(--abyss-frost);box-shadow:var(--abyss-glint)}
++    & .abyss-links a {padding:0 24px;line-height:36px;border-radius:24px;font-weight:650;font-size:14px;color:#c6c6c6}
++    & .abyss-links a:hover {color:white;background:#ffffff14}
++    & .abyss-links a[aria-current] {color:#141414;background:#f5f5f7}
++    & main.sidebar-main-stage .media-carousel > .mb-5 {margin-block-end:15px;padding-inline-start:calc(var(--abyss-gutter) - 7px)}
++    & .media-carousel h2 {color:#bbb;font-size:20px;font-weight:650;letter-spacing:-.02em}
++    & .media-carousel .embla__container:has(.media-card-image.aspect-video) > .embla__slide > div {width:clamp(240px,21.5vw,390px)}
++    & .media-carousel .embla__container:has(.media-card-image[class*="aspect-[2/3]"]):not(:has(.aspect-video)) > .embla__slide > div {width:clamp(134px,11.6vw,215px)}
++    & .media-carousel > div.mb-5:has(a h2) > a {display:none}
++    & .media-carousel a h2::after {content:"";display:inline-block;width:7px;height:7px;border-block-start:2px solid;border-inline-end:2px solid;rotate:45deg;margin-inline-start:8px;vertical-align:middle}
++    &:dir(rtl) .media-carousel a h2::after {rotate:-45deg}
++    & .media-carousel .media-card-longpress > div > a.flex.flex-wrap {flex-wrap:nowrap}
++    & .media-carousel .media-card-longpress > div > a.flex.flex-wrap + div:not(:has(span)) {display:none}
++    & .media-carousel .media-card-longpress:is(:hover,:focus-within) > div > a.flex.flex-wrap + div:not(:has(span)) {display:flex;position:absolute;inset-inline-end:8px;top:8px;background:#111d;color:white;padding:3px 6px;border-radius:6px;z-index:11}
++    & .media-carousel .media-card-longpress {position:relative}
++    & .media-carousel .embla__slide > div[role="listitem"] {min-width:0}
++    & .media-carousel .embla__slide:has(.media-card-image[class*="aspect-[2/3]"]) :is(.media-card,.media-card-longpress) {width:clamp(134px,11.6vw,215px)}
++    & .media-carousel :is(.media-card,.media-card-longpress) .bidi-text.truncate.font-semibold {
++      color:#bbb;font-size:15px;line-height:21px;font-weight:650;letter-spacing:-.01em}
++    & .media-carousel :is(.media-card,.media-card-longpress) .text-muted-foreground.text-xs {color:#929292;font-size:13px;line-height:20px}
++    & main.sidebar-main-stage .media-carousel :is(.media-card,.media-card-longpress) > :is(.pt-3,.pt-2\.5) {padding-block-start:6px}
++    & .media-carousel [data-overlay-edge] {opacity:0;transition:opacity .16s}
++    & .media-carousel .embla__slide:is(:hover,:focus-within) [data-overlay-edge] {opacity:1}
++    & .media-carousel > div.relative > button:is(.start-0,.end-0) {
++      top:-46px;bottom:auto;inset-inline-start:auto;inset-inline-end:var(--abyss-gutter);
++      width:34px;height:34px;opacity:.8;background:none;box-shadow:none}
++    & .media-carousel > div.relative > button.start-0 {inset-inline-end:calc(var(--abyss-gutter) + 40px)}
++    & main.sidebar-main-stage .media-carousel > div.mb-5 {padding-inline-end:calc(var(--abyss-gutter) + 85px)}
++    & .media-carousel > div.relative > button svg {width:18px;height:18px}
++  }
++}
++
++/* Extend only the Home cinematic artwork under the existing sticky navigation.
++   Keep the original copy and first shelf at their existing vertical positions. */
++@media screen and (min-width:64rem) and (forced-colors:none) {
++  html[data-silo-skin="abyss"][data-theme="midnight-cinema"]:not([data-high-contrast="true"]) [data-abyss-home]:has(.home-hero[data-media-bar="Cinematic"]) {
++    --abyss-overlap: 88px;
++    & > main.sidebar-main-stage { margin-block-start: calc(-1 * var(--abyss-overlap)); }
++    & .mobile-header {
++      background:linear-gradient(to bottom, rgb(8 8 10 / 62%), transparent);
++    }
++    & .home-hero[data-media-bar="Cinematic"] {
++      min-height:calc(var(--abyss-overlap) + clamp(330px, var(--bar-height), var(--bar-scale) * 19.2px));
++      &::before {
++        content:"";
++        position:absolute;
++        inset:0 0 auto;
++        height:calc(var(--abyss-overlap) + 70px);
++        z-index:1;
++        pointer-events:none;
++        background:linear-gradient(to bottom, #08090b80, transparent);
++      }
++      & > .mb-copy {padding-top:calc(var(--abyss-overlap) + 30px) !important}
++      & .mb-config {inset-block-start:calc(var(--abyss-overlap) + 12px)}
++      & .mb-nav {top:calc(46% + 47px)}
++    }
++  }
++}
