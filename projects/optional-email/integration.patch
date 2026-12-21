@@ -1,0 +1,149 @@
+diff --git a/internal/api/handlers/admin_users_service.go b/internal/api/handlers/admin_users_service.go
+index 4f6e6ebe10956a8caaeb5fbc4a9b7c55756edb33..05c71c3fa9210b7fc31e72b011f4509bf5ce113b 100644
+--- a/internal/api/handlers/admin_users_service.go
++++ b/internal/api/handlers/admin_users_service.go
+@@ -114,9 +114,9 @@ func (h *AdminHandler) validateAdminPassword(ctx context.Context, password strin
+ 	return err
+ }
+ 
+-func validateAdminIdentity(username, email, role string) error {
+-	if username == "" || email == "" {
+-		return apiError(422, "validation_failed", "Username and email are required")
++func validateAdminIdentity(username, role string) error {
++	if username == "" {
++		return apiError(422, "validation_failed", "Username is required")
+ 	}
+ 	if role != roleAdmin && role != models.RoleUser {
+ 		return fieldError("role", "Role must be admin or user")
+@@ -145,7 +145,7 @@ func (h *AdminHandler) CreateAdminAccount(ctx context.Context, input auth.Create
+ 	}
+ 	input.User.Username = auth.NormalizeUsername(input.User.Username)
+ 	input.User.Email = auth.NormalizeEmail(input.User.Email)
+-	if err := validateAdminIdentity(input.User.Username, input.User.Email, input.User.Role); err != nil {
++	if err := validateAdminIdentity(input.User.Username, input.User.Role); err != nil {
+ 		return 0, err
+ 	}
+ 	if err := h.validateAdminPassword(ctx, input.User.Password); err != nil {
+diff --git a/internal/apiv2/admin_accounts.go b/internal/apiv2/admin_accounts.go
+index 4680c785e44829f21399a6678c62c402133925eb..4b3ad8181f72b56d189f82b4637b48beb2dc2a70 100644
+--- a/internal/apiv2/admin_accounts.go
++++ b/internal/apiv2/admin_accounts.go
+@@ -110,7 +110,7 @@ type AdminAccountPolicyInput struct {
+ type AdminAccountCreateBody struct {
+ 	AdminAccountPolicyInput
+ 	Username              string       `json:"username" minLength:"1" maxLength:"255"`
+-	Email                 string       `json:"email" minLength:"1" maxLength:"320"`
++	Email                 string       `json:"email,omitempty" maxLength:"320"`
+ 	Password              string       `json:"password" minLength:"8" maxLength:"72"`
+ 	RequirePasswordChange bool         `json:"require_password_change,omitempty" doc:"Make password temporary: the account must choose a new one at its first sign-in before it can do anything else"`
+ 	Role                  string       `json:"role" enum:"admin,user"`
+@@ -438,8 +438,10 @@ func (reg *Registry) createAdminAccount(ctx context.Context, in *AdminAccountCre
+ 		return nil, p
+ 	}
+ 	b := in.Body
+-	if p := invalidEmailProblem(b.Email); p != nil {
+-		return nil, p
++	if b.Email != "" {
++		if p := invalidEmailProblem(b.Email); p != nil {
++			return nil, p
++		}
+ 	}
+ 	var libraries []int
+ 	if policy.LibraryIDs.Value != nil {
+diff --git a/internal/apiv2/admin_accounts_test.go b/internal/apiv2/admin_accounts_test.go
+index 7fff112a5ae1d3771304b7841302bcd82605cb5f..ce5d2a7e09cfd30689c8f296cdd30147a7bbc660 100644
+--- a/internal/apiv2/admin_accounts_test.go
++++ b/internal/apiv2/admin_accounts_test.go
+@@ -188,6 +188,16 @@ func TestAdminAccountCreateAndErrors(t *testing.T) {
+ 	if f.create.DefaultProfile.Enabled || f.create.User.LibraryIDs == nil || f.create.User.DownloadAllowed == nil || *f.create.User.DownloadAllowed {
+ 		t.Fatalf("creation lost explicit values: %+v", f.create)
+ 	}
++	for _, payload := range []string{
++		strings.Replace(body, `"email":"new@example.test",`, "", 1),
++		strings.Replace(body, "new@example.test", "", 1),
++	} {
++		res := do(t, h, http.MethodPost, path, payload, actingRequestAdmin)
++		if res.Code != 201 || f.create.User.Email != "" || f.create.User.Username != "new-user" {
++			t.Fatal(res.Code, res.Body.String())
++		}
++	}
++	requireProblem(t, do(t, h, http.MethodPost, path, strings.Replace(body, "new@example.test", "invalid", 1), actingRequestAdmin), TypeValidationFailed)
+ 	// An unknown library is named at the member the account body sends.
+ 	unknown := requireProblem(t, do(t, h, http.MethodPost, path, strings.Replace(body, `"library_ids":[]`, `"library_ids":["9"]`, 1), actingRequestAdmin), TypeValidationFailed)
+ 	if len(unknown.Errors) != 1 || unknown.Errors[0].Location != locationLibraryIDs {
+diff --git a/web/src/components/admin/users/CreateUserForm.test.tsx b/web/src/components/admin/users/CreateUserForm.test.tsx
+index e4b675f8106c7f6baece43295e21632dce7d291d..0e9a42eecbaac08bf2fcd46da8a48244a93d01e4 100644
+--- a/web/src/components/admin/users/CreateUserForm.test.tsx
++++ b/web/src/components/admin/users/CreateUserForm.test.tsx
+@@ -56,7 +56,7 @@ it("shows a password the policy refuses on the Account tab, at the field", async
+     </Dialog>,
+   );
+   await user.type(screen.getByLabelText("Username"), "bob");
+-  await user.type(screen.getByLabelText("Email"), "bob@example.test");
++  await user.type(screen.getByLabelText("Email (optional)"), "bob@example.test");
+   await user.type(screen.getByLabelText("Password"), "lowercase-only-pw");
+   // Saved from another tab, the password field is out of sight.
+   await user.click(screen.getByRole("tab", { name: "Limits" }));
+@@ -99,12 +99,14 @@ it("shows a password the server refuses at the field", async () => {
+     </Dialog>,
+   );
+   await user.type(screen.getByLabelText("Username"), "bob");
+-  await user.type(screen.getByLabelText("Email"), "bob@example.test");
++  expect(screen.getByLabelText("Email (optional)")).not.toBeRequired();
+   await user.type(screen.getByLabelText("Password"), "UppercaseOnlyPw1");
+   await user.click(screen.getByRole("button", { name: "Save" }));
+ 
+   const password = await screen.findByLabelText("Password");
+-  expect(create).toHaveBeenCalled();
++  expect(create).toHaveBeenCalledWith(expect.objectContaining({
++    body: expect.objectContaining({ username: "bob", email: "" }),
++  }));
+   expect(password).toHaveAttribute("aria-invalid", "true");
+   expect(password).toHaveAccessibleErrorMessage(
+     "Include at least one special character, such as ! or #.",
+@@ -129,7 +131,7 @@ it("shows a refusal that arrives after the admin left the Account tab", async ()
+     </Dialog>,
+   );
+   await user.type(screen.getByLabelText("Username"), "bob");
+-  await user.type(screen.getByLabelText("Email"), "bob@example.test");
++  await user.type(screen.getByLabelText("Email (optional)"), "bob@example.test");
+   await user.type(screen.getByLabelText("Password"), "UppercaseOnlyPw1");
+   await user.click(screen.getByRole("button", { name: "Save" }));
+   await user.click(screen.getByRole("tab", { name: "Limits" }));
+diff --git a/web/src/components/admin/users/CreateUserForm.tsx b/web/src/components/admin/users/CreateUserForm.tsx
+index 51214505751bccb86aff707b1873b0f6af6293ad..5eb2c23f6975d858c687adb31099cf62fcdcccbc 100644
+--- a/web/src/components/admin/users/CreateUserForm.tsx
++++ b/web/src/components/admin/users/CreateUserForm.tsx
+@@ -223,7 +223,7 @@ function CreateUserForm({
+       (createDefaultProfile && !capabilities.data.default_profile)
+     )
+       return;
+-    if (!isValidEmail(email)) {
++    if (email.trim() && !isValidEmail(email.trim())) {
+       setError(invalidEmailMessage());
+       return;
+     }
+@@ -247,7 +247,7 @@ function CreateUserForm({
+     setPasswordError("");
+     const body: CreateUserRequest = {
+       username,
+-      email,
++      email: email.trim(),
+       password,
+       ...(requirePasswordChange ? { require_password_change: true } : {}),
+       role,
+@@ -335,13 +335,12 @@ function CreateUserForm({
+                 />
+               </div>
+               <div className="space-y-2">
+-                <Label htmlFor={emailId}>{t("web.admin.users.list.create.email")}</Label>
++                <Label htmlFor={emailId}>{t("web.auth.invite.emailOptional")}</Label>
+                 <Input
+                   id={emailId}
+                   type="email"
+                   value={email}
+                   onChange={(e) => setEmail(e.target.value)}
+-                  required
+                 />
+               </div>
+               <div className="space-y-2">

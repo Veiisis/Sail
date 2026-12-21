@@ -1,0 +1,123 @@
+/* Sinclair / A two-act playbill. Original artwork supplied by the administrator. */
+.sinclair-bill {display:none}
+@media screen and (min-width:64rem) and (forced-colors:none) {
+ html[data-silo-skin="sinclair"][data-theme="midnight-cinema"][data-home-route="true"]:not([data-high-contrast="true"]) [data-abyss-home] {
+  --app-sidebar-offset:0px;
+  --ink:#090912;
+  --paper:#fff7ea;
+  --magic:#e49ccc;
+  --mist:#aebfeb;
+  --rail:clamp(216px,min(24vw,39dvh),456px);
+  --abyss-gutter:clamp(24px,2.65vw,68px);
+  --abyss-radius:5px;
+  --abyss-accent:var(--paper);
+  --abyss-chip:#090916bf;
+  --top:76px;
+  --gap:clamp(14px,1.4vw,30px);
+  --room:calc(100vw - var(--rail) - 2 * var(--abyss-gutter));
+  --poster:max(118px,(var(--room) - 6 * var(--gap)) / 6.23);
+  --wide:max(193px,(var(--room) - 4 * var(--gap)) / 4.13);
+  --wash:#242744;
+  background:radial-gradient(ellipse 60% 90% at 0 10%,var(--wash),transparent 92%),var(--ink);
+  background-attachment:fixed;color:var(--paper);
+  &:has(.sinclair-bill[aria-pressed=true]) {--magic:#ff89d5;--mist:#9af6df;--wash:#4f0e38;--abyss-accent:#a2ffdf}
+  & > :is(.desktop-drawer,.desktop-activity,.blur-3xl) {display:none}
+  & > main.sidebar-main-stage {margin-inline-start:var(--rail);transform:none;background:transparent}
+  & .mobile-header {
+   display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin:0;padding:0 var(--abyss-gutter);
+   height:var(--top);border:0;border-radius:0;transform:none;translate:none;
+   background:linear-gradient(var(--ink) 8%,#090912eb 72%,#090912cc);backdrop-filter:blur(16px);
+   box-shadow:none;
+  }
+  & .mobile-header > div {display:flex;align-items:center;gap:9px}
+  & .mobile-header > div:first-child > a {margin-inline-start:4px}
+  & .mobile-header > div:first-child > a > span {width:112px;height:3rem}
+  & .mobile-header > div:last-child {justify-self:end}
+  & .mobile-header > div > :is(button,a[aria-label]):not([href="/settings"]) {
+   display:grid;place-items:center;width:35px;height:35px;color:var(--paper);border:0;background:transparent
+  }
+  & .mobile-header .abyss-back:disabled {opacity:.4}
+  & .abyss-links {display:flex;align-items:center;gap:clamp(25px,3.5vw,84px)}
+  & .abyss-links a {position:relative;color:#c2bfd1;font:600 13px/40px Georgia,serif;letter-spacing:.12em;text-transform:uppercase}
+  & .abyss-links a[aria-current] {color:var(--paper)}
+  & .abyss-links a[aria-current]::before,& .sc-act::before,& .sc-act::after {
+   content:"";display:inline-block;width:12px;height:17px;background:var(--magic);
+   clip-path:polygon(50% 0,61% 39%,100% 50%,61% 60%,50% 100%,39% 60%,0 50%,39% 39%)
+  }
+  & .abyss-links a[aria-current]::before {position:absolute;inset-inline-start:-21px;top:11px}
+  & .mobile-header :is(button,a):hover {color:var(--magic)}
+  & .sinclair-bill {
+   display:flex;align-items:stretch;justify-content:flex-start;flex-direction:column;
+   position:fixed;z-index:10;inset-inline-start:var(--abyss-gutter);top:calc(var(--top) + var(--impersonation-banner-height,0px) + 12px);
+   width:calc(var(--rail) - var(--abyss-gutter) + 1px);padding:0;margin:0;
+   max-height:calc(100dvh - var(--top) - var(--impersonation-banner-height,0px) - 30px);
+   border-radius:2px;border:none;background:none;color:var(--paper);cursor:pointer;
+   text-align:center
+  }
+  & .sinclair-bill::after {
+   content:"";position:absolute;inset:-5px -10px 10% -10px;pointer-events:none;
+   background:radial-gradient(circle,#fff 0 18%,transparent 39%) 6% 66%/9px 9px no-repeat,
+    radial-gradient(circle,#fff 0 18%,transparent 39%) 83% 41%/10px 10px no-repeat,
+    radial-gradient(circle,#fff 0 18%,transparent 39%) 56% 80%/9px 9px no-repeat,
+    radial-gradient(circle,#fff 0 18%,transparent 39%) 26% 23%/7px 7px no-repeat;
+   opacity:0;filter:drop-shadow(0 0 4px var(--magic))
+  }
+  & .sc-print {
+   display:block;position:relative;flex:0 1 auto;min-height:0;isolation:isolate;overflow:hidden;
+   width:100%;aspect-ratio:540/790;
+   background:#10101a url("./sinclair-duet.jpg") center 48%/cover no-repeat;
+   box-shadow:-6px 6px 0 -2px #101024,-6px 6px 0 -1px #b6b5da66,0 24px 38px -18px #000a;
+   border-radius:2px
+  }
+  & .sc-scene,& .sc-flash {display:block;position:absolute;inset:0;pointer-events:none}
+  & .sc-scene {background:url("./sinclair-magic.png") center/cover;clip-path:polygon(110% 92%,110% 110%,90% 110%)}
+  & .sc-flash {background:linear-gradient(136deg,transparent 40%,#fff4 49%,#fffd 50%,#ffa1df66 51%,transparent 58%);transform:translate(60%,60%)}
+  & .sinclair-bill:hover .sc-scene,& .sinclair-bill:focus-visible .sc-scene {clip-path:polygon(110% 58%,110% 110%,41% 110%)}
+  & .sinclair-bill:is(:hover,:focus-visible) .sc-flash {transform:translate(34%,34%)}
+  & .sinclair-bill[aria-pressed=true] .sc-scene {clip-path:polygon(110% -123%,110% 110%,-124% 110%)}
+  & .sinclair-bill[aria-pressed=true] .sc-flash {transform:translate(-62%,-62%)}
+  & .sc-billing {display:grid;place-items:center;gap:7px;flex:none;padding:clamp(16px,3dvh,39px) 0 12px}
+  & .sc-act {display:flex;align-items:center;gap:13px;font:700 11px/1.2 Georgia,serif;letter-spacing:.23em;text-transform:uppercase;color:var(--magic)}
+  & .sc-act::before,& .sc-act::after {width:9px;height:14px}
+  & .sc-title {font:italic 500 clamp(18px,1.75vw,34px)/1.15 Georgia,serif;letter-spacing:-.04em}
+  & .sc-cue {display:flex;align-items:center;gap:7px;margin-top:7px;color:#bbb8ce;font:600 12px/1.25 system-ui,sans-serif}
+  & .sinclair-bill:hover .sc-cue {color:white}
+  & .sinclair-bill[aria-pressed=false] :is(.sc-act,.sc-title)>span+span,& .sinclair-bill[aria-pressed=true] :is(.sc-act,.sc-title)>span:first-child {display:none}
+  & .home-hero[data-media-bar] {--background:var(--ink);border-radius:6px;overflow:hidden}
+  & .home-hero[data-media-bar] .mb-actions > a:first-child {background:var(--abyss-accent);color:var(--ink);border-radius:4px}
+  & .home-hero[data-media-bar] .mb-nav button[aria-current=true]::before {background:var(--magic)}
+  & main.sidebar-main-stage .media-carousel {
+   margin-block-end:clamp(30px,3vw,54px);
+   & > :is(.mb-5,.mb-2) {padding-inline:var(--abyss-gutter);margin-block-end:15px}
+   & .embla__container {padding-inline-start:var(--abyss-gutter);column-gap:var(--gap)}
+   & .embla__viewport {padding-inline-end:var(--abyss-gutter)}
+   & .embla__container:has(.media-card-image.aspect-video) > .embla__slide > div {width:var(--wide)}
+   & .embla__container:has(.media-card-image[class*="aspect-[2/3]"]):not(:has(.aspect-video)) > .embla__slide > div {width:var(--poster)}
+   & .embla__slide:has(.media-card-image[class*="aspect-[2/3]"]) :is(.media-card,.media-card-longpress) {width:var(--poster)}
+   --spell:url("./Vexing_Bolt.png");--glow:var(--magic);
+   &:nth-child(4n+2 of .media-carousel) {--spell:url("./Spectral_Assistant.png");--glow:var(--mist)}
+   &:nth-child(4n+3 of .media-carousel) {--spell:url("./Rabbit_Hex.png")}
+   &:nth-child(4n of .media-carousel) {--spell:url("./Audience_Participation.png");--glow:var(--mist)}
+   & h2 {font:700 clamp(21px,1.8vw,32px)/1.3 Georgia,serif;color:var(--paper);letter-spacing:-.027em}
+   & h2::before {content:"";display:inline-block;width:1.4em;height:1.4em;margin-inline-end:.48em;vertical-align:-.36em;background:var(--glow);mask:var(--spell) center/contain no-repeat}
+   & .media-card-image {border-radius:4px;outline:1px solid #f4ebff20;outline-offset:-1px}
+   & .media-card-longpress:is(:hover,:focus-within) .media-card-image {outline:2px solid var(--glow);outline-offset:-2px}
+   & .media-card-longpress:is(:hover,:focus-within) a {color:var(--glow)}
+  }
+  & :focus-visible {outline:2px solid var(--magic);outline-offset:-2px}
+  @media (prefers-reduced-motion:no-preference) {
+   & .sinclair-bill[aria-pressed=true]::after {animation:duet-dust 1.4s .12s ease-out both}
+   & .sinclair-bill[aria-pressed=false]::after {animation:duet-embers 1.4s .12s ease-out both}
+   & .sc-scene {transition:clip-path .66s cubic-bezier(.55,.02,.14,1)}
+   & .sc-flash {transition:transform .66s cubic-bezier(.55,.02,.14,1)}
+   & .sc-cue svg {transition:transform .55s}
+   & .sinclair-bill[aria-pressed=true] .sc-cue svg {transform:rotate(180deg)}
+   & .media-carousel:is(:hover,:focus-within) h2::before {animation:sinclair-flick .56s ease-out}
+  }
+  @media(max-height:610px){& .sc-title,& .sc-act {display:none}& .sc-billing {padding:10px 0}}
+ }
+}
+@keyframes sinclair-flick {45%{transform:rotate(-12deg) translateY(-2px)}}
+
+@keyframes duet-dust {0%{opacity:0;transform:scale(.48)}30%{opacity:1}100%{opacity:0;transform:scale(1.25) rotate(14deg)}}
+@keyframes duet-embers {0%{opacity:0;transform:scale(.66)}36%{opacity:1}100%{opacity:0;transform:scale(1.28) rotate(-13deg)}}

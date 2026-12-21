@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 300">
+<defs>
+ <linearGradient id="a"><stop stop-color="#f519a4" stop-opacity="0"/><stop offset=".32" stop-color="#fc37dc"/><stop offset=".5" stop-color="#fff"/><stop offset=".69" stop-color="#9a66ff"/><stop offset="1" stop-color="#45d9ff" stop-opacity="0"/></linearGradient>
+ <path id="p" d="M-44 263C97 282 159 47 347 90S484 266 695 104L813 57M224 141C286 53 450 66 545 175"/>
+ <path id="s" d="M0-12Q1-1 9 0Q1 1 0 12Q-1 1-9 0Q-1-1 0-12Z"/>
+ <filter id="b" x="-20%" y="-80%" width="140%" height="260%"><feGaussianBlur stdDeviation="6"/></filter>
+</defs>
+<g stroke="url(#a)" fill="none">
+ <use href="#p" stroke-width="11" opacity=".6" filter="url(#b)"/><use href="#p" stroke-width="2"/>
+ <path d="M0 200Q201-17 381 103T745 45M91 150C282 203 229 0 438 116S542 255 721 74M20 229Q122 131 267 104M292 92Q332 73 377 100"/>
+</g>
+<g fill="#fff"><use href="#s" x="164" y="139"/><use href="#s" x="291" y="84"/><use href="#s" x="400" y="108"/><use href="#s" x="574" y="177"/><use href="#s" x="660" y="92"/></g></svg>

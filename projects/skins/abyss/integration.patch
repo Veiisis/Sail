@@ -1,0 +1,115 @@
+diff --git a/web/src/components/Layout.tsx b/web/src/components/Layout.tsx
+index ecf40d25d9dbfa46af1f0d8c5ffe8e0f3b95192b..6603666af79205cf8162c81396a50ca179331050 100644
+--- a/web/src/components/Layout.tsx
++++ b/web/src/components/Layout.tsx
+@@ -10,7 +10,7 @@ import {
+ } from "react";
+ import { Link, useLocation } from "react-router";
+ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+-import { Menu, Search, X } from "lucide-react";
++import { ArrowLeft, Menu, Search, X } from "lucide-react";
+ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+ import {
+   Sheet,
+@@ -28,7 +28,12 @@ import { LocalErrorBoundary } from "@/components/LocalErrorBoundary";
+ import { SiloBrand } from "@/components/SiloBrand";
+ import { GlobalSearch } from "@/components/GlobalSearch";
+ import ViewTransitionLink from "@/components/ViewTransitionLink";
+-import { buildQueryCatalogHref, parseCatalogSearchParams } from "@/pages/catalogSearchParams";
++import { useRequestFeatureStatus, useMyMediaRequests } from "@/hooks/queries/useRequests";
++import {
++  buildPersonalCatalogHref,
++  buildQueryCatalogHref,
++  parseCatalogSearchParams,
++} from "@/pages/catalogSearchParams";
+ import { prefetchCatalog } from "@/pages/catalogRoute";
+ import type { ReactNode, TransitionEvent as ReactTransitionEvent } from "react";
+ import { useWatchPlaybackController } from "@/playback/watchPlaybackContext";
+@@ -418,6 +423,7 @@ export default function Layout({ children }: LayoutProps) {
+         body's background shows as a band above the header. */}
+       <div
+         ref={shellRef}
++        data-abyss-home={isHomePath ? "" : undefined}
+         className="bg-background relative flow-root min-h-[100dvh] overflow-x-clip"
+       >
+         <a
+@@ -431,7 +437,10 @@ export default function Layout({ children }: LayoutProps) {
+         {/* Desktop sidebar — hidden below lg. Its box stays 260px wide in both
+           states; `collapsed` only drives the moving frame that hides everything
+           past the 64px rail, so entering a detail page never resizes it. */}
+-        <div className="hidden lg:block" onTransitionEnd={handleSidebarTransitionEnd}>
++        <div
++          className="desktop-drawer hidden lg:block"
++          onTransitionEnd={handleSidebarTransitionEnd}
++        >
+           {isSettingsRoute ? (
+             // Settings take over the sidebar column rather than adding a
+             // second one beside it. The placeholder holds the column's place
+@@ -467,6 +476,17 @@ export default function Layout({ children }: LayoutProps) {
+             }`}
+           >
+             <div className="flex items-center gap-3">
++              {isHomePath && (
++                <button
++                  type="button"
++                  className="abyss-back"
++                  aria-label={t("common.back")}
++                  onClick={() => window.history.back()}
++                  disabled={!window.history.state?.idx}
++                >
++                  <ArrowLeft size={19} className="rtl:rotate-180" />
++                </button>
++              )}
+               <SheetTrigger asChild>
+                 <button
+                   className="text-muted-foreground hover:text-foreground hover:bg-accent/60 flex h-10 w-10 items-center justify-center rounded-xl transition-all active:scale-[0.98]"
+@@ -479,6 +499,20 @@ export default function Layout({ children }: LayoutProps) {
+                 <SiloBrand className="h-10 w-[94px]" />
+               </ViewTransitionLink>
+             </div>
++            {isHomePath && (
++              <nav className="abyss-links">
++                <Link to="/" aria-current="page">
++                  {t("web.shell.sidebar.home")}
++                </Link>
++                <Link to={buildPersonalCatalogHref("favorites")}>
++                  {t("web.shell.sidebar.favorites")}
++                </Link>
++                <AbyssDestination
++                  requests={t("web.shell.sidebar.requests")}
++                  watchlist={t("web.shell.sidebar.watchlist")}
++                />
++              </nav>
++            )}
+             <div className="flex items-center gap-2">
+               <ViewTransitionLink
+                 to={buildQueryCatalogHref()}
+@@ -552,7 +586,7 @@ export default function Layout({ children }: LayoutProps) {
+         {/* Desktop admin activity indicator (top-right below any impersonation
+             banner, hidden on mobile) */}
+         {showAdminActivity && (
+-          <div className="fixed end-5 top-[calc(1.5rem+var(--impersonation-banner-height))] z-40 hidden lg:block">
++          <div className="desktop-activity fixed end-5 top-[calc(1.5rem+var(--impersonation-banner-height))] z-40 hidden lg:block">
+             <AdminActivityIndicator />
+           </div>
+         )}
+@@ -597,3 +631,19 @@ function hasCachedItemDetail(queryClient: QueryClient, itemRouteLocation: string
+     undefined
+   );
+ }
++
++// Match the sidebar's request visibility, including restricted profiles.
++function AbyssDestination({ requests, watchlist }: { requests: string; watchlist: string }) {
++  const { profile } = useCurrentProfile();
++  const enabled = useRequestFeatureStatus().data?.requests_enabled === true;
++  const blocked = profile?.requests_allowed === false;
++  const own = useMyMediaRequests(
++    { limit: 1 },
++    { enabled: enabled && blocked, pollDownloads: false },
++  );
++  return enabled && (!blocked || (own.data?.length ?? 0) > 0) ? (
++    <Link to="/requests">{requests}</Link>
++  ) : (
++    <Link to={buildPersonalCatalogHref("watchlist")}>{watchlist}</Link>
++  );
++}

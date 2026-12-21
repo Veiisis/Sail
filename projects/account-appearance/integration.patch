@@ -1,0 +1,1099 @@
+diff --git a/contracts/settings/v1/manifest.json b/contracts/settings/v1/manifest.json
+index 20903315bbf7644733ec54bead4074f705b12f53..da83b06fb66952aa2d8246c73059eb8df48215cd 100644
+--- a/contracts/settings/v1/manifest.json
++++ b/contracts/settings/v1/manifest.json
+@@ -1,6 +1,6 @@
+ {
+   "api_version": 1,
+-  "revision": 38,
++  "revision": 39,
+   "option_sets": {
+     "playback_audio_languages": {
+       "type": "language_tag",
+@@ -170,6 +170,17 @@
+     }
+   },
+   "definitions": [
++    {"key": "ui.web_skin", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "enum", "values": [{"value": "default", "label": "Default"}, {"value": "abyss", "label": "Abyss"}, {"value": "sinclair", "label": "Sinclair"}]}, "default_value": "default", "platforms": ["web"], "category": "appearance", "label": "Web skin", "description": "Account preference for Web skin. Unset follows the web server default.", "recommended_control": "select"},
++    {"key": "ui.bar_look", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "enum", "values": [{"value": "Classic", "label": "Classic"}, {"value": "Cinematic", "label": "Cinematic"}]}, "default_value": "Classic", "platforms": ["web"], "category": "appearance", "label": "Media bar look", "description": "Account preference for Media bar look. Unset follows the web server default.", "recommended_control": "select"},
++    {"key": "ui.bar_height", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "number", "minimum": 24, "maximum": 46}, "default_value": 26.55, "platforms": ["web"], "category": "appearance", "label": "Media bar height", "description": "Account preference for Media bar height. Unset follows the web server default.", "recommended_control": "slider"},
++    {"key": "ui.bar_fade", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "integer", "minimum": 0, "maximum": 85}, "default_value": 7, "platforms": ["web"], "category": "appearance", "label": "Bottom fade", "description": "Account preference for Bottom fade. Unset follows the web server default.", "recommended_control": "slider"},
++    {"key": "ui.bar_light", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "integer", "minimum": 50, "maximum": 115}, "default_value": 96, "platforms": ["web"], "category": "appearance", "label": "Brightness", "description": "Account preference for Brightness. Unset follows the web server default.", "recommended_control": "slider"},
++    {"key": "ui.bar_position", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "integer", "minimum": 0, "maximum": 100}, "default_value": 32, "platforms": ["web"], "category": "appearance", "label": "Vertical focus", "description": "Account preference for Vertical focus. Unset follows the web server default.", "recommended_control": "slider"},
++    {"key": "ui.bar_seconds", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "integer", "minimum": 4, "maximum": 30}, "default_value": 8, "platforms": ["web"], "category": "appearance", "label": "Slide duration", "description": "Account preference for Slide duration. Unset follows the web server default.", "recommended_control": "slider"},
++    {"key": "ui.bar_logo", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "boolean"}, "default_value": true, "platforms": ["web"], "category": "appearance", "label": "Title artwork", "description": "Account preference for Title artwork. Unset follows the web server default.", "recommended_control": "switch"},
++    {"key": "ui.bar_details", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "boolean"}, "default_value": true, "platforms": ["web"], "category": "appearance", "label": "Metadata", "description": "Account preference for Metadata. Unset follows the web server default.", "recommended_control": "switch"},
++    {"key": "ui.bar_overview", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "boolean"}, "default_value": true, "platforms": ["web"], "category": "appearance", "label": "Synopsis", "description": "Account preference for Synopsis. Unset follows the web server default.", "recommended_control": "switch"},
++    {"key": "ui.bar_rotate", "introduced_in": 39, "persistence": "remote", "allowed_scopes": ["account"], "resolution_order": ["account", "default"], "value_schema": {"type": "boolean"}, "default_value": true, "platforms": ["web"], "category": "appearance", "label": "Auto-rotate", "description": "Account preference for Auto-rotate. Unset follows the web server default.", "recommended_control": "switch"},
+     {
+       "key": "playback.buffering_quality_mode",
+       "introduced_in": 23,
+diff --git a/internal/settingskeys/keys.go b/internal/settingskeys/keys.go
+index 81311ba0f3b7f9b6673caeaaaae80dc41cc5ba53..9b6fb525277ada06b25df53ca74512f86650f841 100644
+--- a/internal/settingskeys/keys.go
++++ b/internal/settingskeys/keys.go
+@@ -9,7 +9,7 @@
+ package settingskeys
+ 
+ // Revision is the manifest revision these bindings were generated from.
+-const Revision = 38
++const Revision = 39
+ 
+ // Setting keys, one constant per definition.
+ const (
+@@ -125,6 +125,26 @@ const (
+ 	SubtitleMatchesDevice = "subtitle.matches_device"
+ 	// App language
+ 	UiAppLanguage = "ui.app_language"
++	// Metadata
++	UiBarDetails = "ui.bar_details"
++	// Bottom fade
++	UiBarFade = "ui.bar_fade"
++	// Media bar height
++	UiBarHeight = "ui.bar_height"
++	// Brightness
++	UiBarLight = "ui.bar_light"
++	// Title artwork
++	UiBarLogo = "ui.bar_logo"
++	// Media bar look
++	UiBarLook = "ui.bar_look"
++	// Synopsis
++	UiBarOverview = "ui.bar_overview"
++	// Vertical focus
++	UiBarPosition = "ui.bar_position"
++	// Auto-rotate
++	UiBarRotate = "ui.bar_rotate"
++	// Slide duration
++	UiBarSeconds = "ui.bar_seconds"
+ 	// Poster badges
+ 	UiCardOverlays = "ui.card_overlays"
+ 	// Card overlays enabled
+@@ -175,6 +195,8 @@ const (
+ 	UiTimeFormat = "ui.time_format"
+ 	// Show title art
+ 	UiTitleArt = "ui.title_art"
++	// Web skin
++	UiWebSkin = "ui.web_skin"
+ 	// Watch Party playback controls
+ 	WatchPartyGuestControlPolicy = "watch_party.guest_control_policy"
+ )
+@@ -228,6 +250,16 @@ var Remote = []string{
+ 	RequestsWatchlistAutoRequest,
+ 	SearchMediaScope,
+ 	UiAppLanguage,
++	UiBarDetails,
++	UiBarFade,
++	UiBarHeight,
++	UiBarLight,
++	UiBarLogo,
++	UiBarLook,
++	UiBarOverview,
++	UiBarPosition,
++	UiBarRotate,
++	UiBarSeconds,
+ 	UiCardOverlays,
+ 	UiCardOverlaysEnabled,
+ 	UiCardPresentation,
+@@ -253,6 +285,7 @@ var Remote = []string{
+ 	UiThemeMusicLoop,
+ 	UiTimeFormat,
+ 	UiTitleArt,
++	UiWebSkin,
+ 	WatchPartyGuestControlPolicy,
+ }
+ 
+diff --git a/web/src/components/MediaBarPreferences.test.tsx b/web/src/components/MediaBarPreferences.test.tsx
+index 116253d556e9a240457ede75d9b9a338551e981c..7caa2f1798ce10f17416d69fff3e8e2bd8c1446b 100644
+--- a/web/src/components/MediaBarPreferences.test.tsx
++++ b/web/src/components/MediaBarPreferences.test.tsx
+@@ -1,99 +1,191 @@
+-import { fireEvent, render, screen, cleanup } from "@testing-library/react";
+-import { afterEach, it, expect } from "vitest";
+-import { MediaBarSettings, useMediaBarOptions, readOptions } from "./MediaBarSettings";
+-function Harness() {
++import { render, fireEvent, screen, cleanup, waitFor, within } from "@testing-library/react";
++import { afterEach, beforeEach, it, expect, vi } from "vitest";
++import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
++import { useState, useContext } from "react";
++import { BrandingContext } from "@/contexts/BrandingProvider";
++import { useAppearance } from "@/hooks/useAppearance";
++import {
++  MediaBarSettings,
++  useMediaBarOptions,
++  PersonalAppearance,
++  MediaBarDefaults,
++} from "./MediaBarSettings";
++import { AccountDirectory } from "@/pages/admin-settings/AccountDirectory";
++
++const state = vi.hoisted(() => ({
++  viewer: 1,
++  db: new Map<number, Map<string, unknown>>(),
++  failed: false,
++}));
++vi.mock("@/hooks/useAuth", () => ({
++  useOptionalAuth: () => ({ user: { id: state.viewer }, profile: { id: "main" } }),
++  useAuth: () => ({ user: { id: state.viewer }, profile: { id: "main" } }),
++}));
++vi.mock("@/hooks/queries/admin/users", () => ({
++  useAdminUsers: () => ({
++    data: [
++      { id: 1, username: "Admin", is_owner: true },
++      { id: 2, username: "River" },
++    ],
++  }),
++}));
++vi.mock("@/api/client", async (importOriginal) => ({
++  ...(await importOriginal<typeof import("@/api/client")>()),
++  captureProfileRequestContext: () => ({ profileId: "main", authContextVersion: state.viewer }),
++  isCapturedProfileAuthorityActive: (c: { authContextVersion: number }) =>
++    c.authContextVersion === state.viewer,
++}));
++vi.mock("@/api/v2/request", async (importOriginal) => ({
++  ...(await importOriginal<typeof import("@/api/v2/request")>()),
++  v2: async (route: string, args: any) => {
++    const id = Number(args.path?.id ?? state.viewer);
++    const rows = state.db.get(id)!;
++    if (route.startsWith("GET")) {
++      expect(args.query.scope).toBe("account");
++      return { items: Array.from(rows, ([key, value]) => ({ key, value, is_set: true })) };
++    }
++    if (state.failed) throw Error("failed");
++    const edits = args.body?.entries ?? [
++      {
++        key: args.path.key,
++        scope: args.query.scope,
++        delete: route.startsWith("DELETE"),
++        value: args.body?.value,
++      },
++    ];
++    for (const row of edits) {
++      expect(row.scope).toBe("account");
++      if (row.delete) rows.delete(row.key);
++      else rows.set(row.key, row.value);
++    }
++    return {};
++  },
++}));
++function Profile({ height = 36, admin = false }: { height?: number; admin?: boolean }) {
++  const accountAppearance = useAppearance();
++  const orig = useContext(BrandingContext);
++  return (
++    <BrandingContext.Provider
++      value={{
++        ...orig,
++        accountAppearance,
++        serverSkin: "abyss",
++        mediaBar: JSON.stringify({ look: "Cinematic", height }),
++      }}
++    >
++      {admin ? (
++        <AccountDirectory />
++      ) : (
++        <>
++          <PersonalAppearance />
++          <Home />
++        </>
++      )}
++    </BrandingContext.Provider>
++  );
++}
++function Home() {
+   const bar = useMediaBarOptions(true);
+   return (
+     <>
+-      <output data-testid="settings">{JSON.stringify(bar.options)}</output>
++      <output data-testid="home">{JSON.stringify(bar.options)}</output>
+       <MediaBarSettings bar={bar} onRotationChange={() => {}} />
+     </>
+   );
+ }
++function Browser({ admin = false, height = 36 }) {
++  const [client] = useState(
++    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
++  );
++  return (
++    <QueryClientProvider client={client}>
++      <Profile admin={admin} height={height} />
++    </QueryClientProvider>
++  );
++}
++const home = () => JSON.parse(screen.getByTestId("home").textContent!);
++const save = async () => {
++  fireEvent.click(screen.getByText("Save to account"));
++  await screen.findByText("Saved to account");
++};
++beforeEach(() => {
++  state.viewer = 1;
++  state.failed = false;
++  state.db = new Map([
++    [1, new Map()],
++    [2, new Map()],
++  ]);
++});
+ afterEach(() => {
+   cleanup();
+   localStorage.clear();
+ });
+-it("persists live appearance controls, then restores Classic", () => {
+-  const baseline = readOptions();
+-  expect(baseline.look).toBe("Classic");
+-  const open = () => fireEvent.click(screen.getByLabelText("Customize media bar"));
+-  render(<Harness />);
+-  open();
+-  fireEvent.click(screen.getByText("Cinematic"));
+-  expect(readOptions()).toMatchObject({ look: "Cinematic", height: 36, fade: 48 });
+-  fireEvent.change(screen.getByLabelText("Height"), { target: { value: "39" } });
+-  fireEvent.click(screen.getByLabelText("Synopsis"));
++it("inherits by field, persists explicit Default, and isolates accounts", async () => {
++  localStorage.setItem("silo.home.mediaBar.v1", JSON.stringify({ height: 45 }));
++  const view = render(<Browser />);
++  const select = await screen.findByLabelText("Web skin");
++  expect(home().height).toBe(36);
++  fireEvent.change(select, { target: { value: "default" } });
+   fireEvent.click(screen.getByLabelText("Auto-rotate"));
+-  cleanup();
+-  render(<Harness />);
+-  expect(JSON.parse(screen.getByTestId("settings").textContent!)).toMatchObject({
+-    height: 39,
+-    overview: false,
+-    rotate: false,
+-  });
+-  open();
+-  fireEvent.click(screen.getByText("Use server defaults"));
+-  expect(readOptions()).toEqual(baseline);
+-});
+-it("rejects corrupt values", () => {
+-  localStorage.setItem("silo.home.mediaBar.v1", "{");
+-  expect(readOptions().look).toBe("Classic");
+-  localStorage.setItem(
+-    "silo.home.mediaBar.v1",
+-    JSON.stringify({ look: "unknown", height: 900, seconds: -5, logo: "no" }),
++  await save();
++  expect(state.db.get(1)).toEqual(
++    new Map<string, unknown>([
++      ["ui.web_skin", "default"],
++      ["ui.bar_rotate", false],
++    ]),
+   );
+-  expect(readOptions()).toMatchObject({ look: "Classic", height: 46, seconds: 4, logo: true });
++  view.rerender(<Browser height={42} />);
++  expect(home()).toMatchObject({ height: 42, rotate: false });
++  cleanup();
++  render(<Browser />);
++  await screen.findByLabelText("Web skin");
++  expect(home().rotate).toBe(false);
++  cleanup();
++  state.viewer = 2;
++  render(<Browser />);
++  await screen.findByLabelText("Web skin");
++  expect(home().rotate).toBe(true);
+ });
+-import { useContext, useState } from "react";
+-import { BrandingContext } from "@/contexts/BrandingProvider";
+-import { MediaBarDefaults } from "./MediaBarSettings";
+-function Server({ height }: { height: number }) {
+-  const original = useContext(BrandingContext);
+-  return (
+-    <BrandingContext.Provider
+-      value={{
+-        ...original,
+-        mediaBar: JSON.stringify({ ...readOptions(), look: "Cinematic", height }),
+-      }}
+-    >
+-      <Harness />
+-    </BrandingContext.Provider>
+-  );
+-}
+-it("follows the server, keeps personal changes, and resets to the latest defaults", () => {
+-  const view = render(<Server height={38} />);
+-  const height = () => JSON.parse(screen.getByTestId("settings").textContent!).height;
+-  expect(height()).toBe(38);
++it("saves a Home slider and clears it independently from the skin", async () => {
++  state.db.get(1)!.set("ui.web_skin", "sinclair");
++  render(<Browser />);
++  await screen.findByLabelText("Web skin");
+   fireEvent.click(screen.getByLabelText("Customize media bar"));
+-  fireEvent.change(screen.getByLabelText("Height"), { target: { value: "31" } });
+-  view.rerender(<Server height={41} />);
+-  expect(height()).toBe(31);
+-  fireEvent.click(screen.getByText("Use server defaults"));
+-  expect(height()).toBe(41);
+-  expect(localStorage.getItem("silo.home.mediaBar.v1")).toBeNull();
+-  view.rerender(<Server height={35} />);
+-  expect(height()).toBe(35);
++  const panel = within(await screen.findByLabelText("Media bar settings"));
++  fireEvent.change(panel.getByLabelText("Height"), { target: { value: "39" } });
++  expect(home().height).toBe(39);
++  await save();
++  expect(state.db.get(1)?.get("ui.bar_height")).toBe(39);
++  fireEvent.click(panel.getByText("Use server defaults"));
++  fireEvent.click(panel.getByText("Save to account"));
++  await waitFor(() => expect(state.db.get(1)?.has("ui.bar_height")).toBe(false));
++  expect(state.db.get(1)?.get("ui.web_skin")).toBe("sinclair");
+ });
+-it("stages admin defaults separately from this browser", () => {
+-  function Admin() {
+-    const [value, setValue] = useState("");
+-    return (
+-      <>
+-        <output data-testid="draft">{value}</output>
+-        <MediaBarDefaults value={value} onChange={setValue} />
+-      </>
+-    );
+-  }
+-  render(<Admin />);
++it("admin changes one account without touching any other fields", async () => {
++  state.db.get(2)!.set("ui.bar_fade", 14);
++  render(<Browser admin />);
++  fireEvent.click(screen.getByText("Manage account appearance"));
++  await screen.findByText("1 custom");
++  fireEvent.click(screen.getByText("River"));
++  fireEvent.change(await screen.findByLabelText("Web skin"), { target: { value: "sinclair" } });
++  await save();
++  expect(state.db.get(2)?.get("ui.web_skin")).toBe("sinclair");
++  expect(state.db.get(2)?.get("ui.bar_fade")).toBe(14);
++  expect(state.db.get(1)?.size).toBe(0);
++});
++it("reports failed writes and keeps the draft for retry", async () => {
++  render(<Browser />);
++  fireEvent.change(await screen.findByLabelText("Web skin"), { target: { value: "abyss" } });
++  state.failed = true;
++  fireEvent.click(screen.getByText("Save to account"));
++  await screen.findByText(/Save incomplete/);
++  expect(state.db.get(1)?.size).toBe(0);
++  expect(screen.getByText("Save to account")).toBeTruthy();
++});
++it("stages server defaults separately", () => {
++  const set = vi.fn();
++  render(<MediaBarDefaults value="" onChange={set} />);
+   fireEvent.click(screen.getByText("Cinematic"));
+-  fireEvent.click(screen.getByLabelText("Auto-rotate"));
+-  expect(JSON.parse(screen.getByTestId("draft").textContent!)).toMatchObject({
+-    look: "Cinematic",
+-    rotate: false,
+-    height: 36,
+-  });
+-  expect(readOptions().look).toBe("Classic");
+-  fireEvent.click(screen.getByText("Restore built-in Classic"));
+-  expect(screen.getByTestId("draft").textContent).toBe("");
++  expect(JSON.parse(set.mock.calls[0]![0])).toMatchObject({ height: 36, look: "Cinematic" });
++  expect(state.db.get(1)?.size).toBe(0);
+ });
+diff --git a/web/src/components/MediaBarSettings.tsx b/web/src/components/MediaBarSettings.tsx
+index 7454cc91642bb219d19e4092ce43be38f5a1fd8d..3c4e2d900923f52830634345cced1a64e4971869 100644
+--- a/web/src/components/MediaBarSettings.tsx
++++ b/web/src/components/MediaBarSettings.tsx
+@@ -1,3 +1,11 @@
++import {
++  fields,
++  type Field,
++  type Values,
++  type Changes,
++  type AccountAppearance,
++} from "@/hooks/useAppearance";
++import { skins } from "@/skins";
+ import { BrandingContext } from "@/contexts/BrandingProvider";
+ import { useContext, useState } from "react";
+ import { SlidersHorizontal, X, RotateCcw } from "lucide-react";
+@@ -56,32 +64,242 @@ function personalOptions() {
+ export function readOptions() {
+   return personalOptions() ?? defaults;
+ }
+-export function useMediaBarOptions(enabled: boolean) {
+-  const { mediaBar } = useContext(BrandingContext);
+-  const [personal, setPersonal] = useState(() => (enabled ? personalOptions() : null));
+-  const options = enabled ? (personal ?? parseOptions(mediaBar) ?? defaults) : defaults;
+-  const [open, setOpen] = useState(false);
+-  const [saved, setSaved] = useState(true);
+-  function persist(next: Options | null) {
+-    setPersonal(next);
++export function useEditor(
++  account: AccountAppearance | undefined,
++  raw?: string,
++  serverSkin?: string,
++) {
++  const [draft, setDraft] = useState<{ id?: number; change: Changes }>({ change: {} });
++  const [busy, setBusy] = useState(false);
++  const [notice, setNotice] = useState("");
++  const changes = draft.id === account?.id ? draft.change : {};
++  const original = account?.values ?? {};
++  const values: Values = { ...original };
++  for (const f of fields) {
++    const val = changes[f];
++    if (val === null) delete values[f];
++    else if (val !== undefined) values[f] = val;
++  }
++  const inherited = parseOptions(raw) ?? defaults;
++  const { skin, ...media } = values;
++  const options = { ...inherited, ...media } as Options;
++  function edit(patch: Changes) {
++    setNotice("");
++    setDraft((prev) => ({
++      id: account?.id,
++      change: { ...(prev.id === account?.id ? prev.change : {}), ...patch },
++    }));
++  }
++  function discard() {
++    setDraft({ change: {} });
++    setNotice("");
++  }
++  async function save() {
++    if (!account || busy) return;
++    setBusy(true);
+     try {
+-      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
+-      else localStorage.removeItem(storageKey);
+-      setSaved(true);
+-    } catch {
+-      setSaved(false);
++      await account.save(changes);
++      setDraft({ change: {} });
++      setNotice("Saved to account");
++    } catch (err) {
++      setNotice(
++        err instanceof Error && err.message.startsWith("These settings")
++          ? err.message
++          : "Save incomplete. Check your connection and permissions, then retry or discard.",
++      );
++    } finally {
++      setBusy(false);
+     }
+   }
+   return {
++    account,
+     options,
+-    open,
+-    setOpen,
+-    saved,
+-    custom: !!personal,
+-    reset: () => persist(null),
+-    update: (values: Partial<Options>) => persist({ ...options, ...values }),
++    skin,
++    serverSkin,
++    values,
++    edit,
++    busy,
++    notice,
++    save,
++    discard,
++    dirty: Object.keys(changes).length > 0,
++    reset: (includeSkin = false) =>
++      edit(
++        Object.fromEntries(
++          fields
++            .filter(
++              (f) =>
++                (includeSkin || f !== "skin") &&
++                (original[f] !== undefined || values[f] !== undefined),
++            )
++            .map((f) => [f, null]),
++        ),
++      ),
+   };
+ }
++type Editor = ReturnType<typeof useEditor>;
++export function useMediaBarOptions(enabled: boolean) {
++  const { mediaBar, accountAppearance, serverSkin } = useContext(BrandingContext);
++  const editor = useEditor(accountAppearance, mediaBar, serverSkin);
++  const [open, setOpen] = useState(false);
++  return { editor, open, setOpen, options: enabled ? editor.options : defaults };
++}
++export function skinName(id: unknown) {
++  return skins.find(([key]) => (key || "default") === (id || "default"))?.[1] ?? "Default";
++}
++const captions: Record<Field, string> = {
++  skin: "Skin",
++  look: "Look",
++  height: "Height",
++  fade: "Bottom fade",
++  light: "Brightness",
++  position: "Vertical focus",
++  seconds: "Duration",
++  logo: "Title artwork",
++  details: "Metadata",
++  overview: "Synopsis",
++  rotate: "Auto-rotate",
++};
++export function AppearanceControls({
++  editor: e,
++  home = false,
++  onRotationChange = () => {},
++  importOld = false,
++  readOnly = false,
++}: {
++  editor: Editor;
++  home?: boolean;
++  onRotationChange?: () => void;
++  importOld?: boolean;
++  readOnly?: boolean;
++}) {
++  const legacy = importOld ? personalOptions() : null;
++  const [imported, setImported] = useState(false);
++  const overrides = fields.filter((f) => (!home || f !== "skin") && e.values[f] !== undefined);
++  if (!e.account?.values)
++    return (
++      <div className="py-4 text-sm">
++        {e.account?.failed ? "Could not load account settings." : "Loading account settings…"}
++      </div>
++    );
++  return (
++    <div className="text-sm">
++      <fieldset disabled={e.busy || readOnly} className="min-w-0 disabled:opacity-70">
++        {!home && (
++          <label className="flex flex-wrap items-center justify-between gap-2 font-semibold">
++            Web skin
++            <select
++              aria-label="Web skin"
++              className="bg-background border-border rounded-lg border px-3 py-2"
++              value={String(e.skin ?? "")}
++              onChange={(ev) => e.edit({ skin: ev.target.value || null })}
++            >
++              <option value="">Server · {skinName(e.serverSkin)}</option>
++              {skins.map(([key, name]) => (
++                <option key={key} value={key || "default"}>
++                  {name}
++                </option>
++              ))}
++            </select>
++          </label>
++        )}
++        {!home && <h4 className="mt-4 font-semibold">Media bar</h4>}
++        <MediaBarControls
++          options={e.options}
++          update={(change) => e.edit(change)}
++          onRotationChange={onRotationChange}
++        />
++        {overrides.length > 0 ? (
++          <div className="space-y-2">
++            <p className="text-muted-foreground text-xs">
++              Account choices · select one to restore its server default
++            </p>
++            <div className="flex flex-wrap gap-1.5">
++              {overrides.map((f) => (
++                <button
++                  type="button"
++                  key={f}
++                  className="bg-secondary hover:bg-accent rounded-full px-2.5 py-1 text-xs"
++                  aria-label={"Reset " + captions[f]}
++                  onClick={() => e.edit({ [f]: null })}
++                >
++                  {captions[f]} ×
++                </button>
++              ))}
++            </div>
++            <button
++              type="button"
++              className="mt-1 text-xs underline underline-offset-4"
++              onClick={() => {
++                onRotationChange();
++                e.reset(!home);
++              }}
++            >
++              Use server defaults
++            </button>
++          </div>
++        ) : (
++          <p className="text-muted-foreground text-xs">Following server defaults</p>
++        )}
++        {legacy && !imported && (
++          <div className="border-border mt-3 rounded-lg border p-3 text-xs">
++            This browser has older media bar settings. On a shared device, these may belong to
++            someone else.
++            <button
++              type="button"
++              className="mt-2 block font-semibold underline"
++              onClick={() => {
++                e.edit(legacy);
++                setImported(true);
++              }}
++            >
++              Review browser settings before saving
++            </button>
++          </div>
++        )}
++        {e.dirty && (
++          <div className="mt-4 flex items-center justify-end gap-3">
++            <button
++              type="button"
++              className="text-muted-foreground"
++              onClick={() => {
++                e.discard();
++                setImported(false);
++              }}
++            >
++              Discard
++            </button>
++            <button
++              type="button"
++              className="bg-primary text-primary-foreground rounded-lg px-3 py-2 font-semibold"
++              onClick={() => void e.save()}
++            >
++              {e.busy ? "Saving…" : "Save to account"}
++            </button>
++          </div>
++        )}
++      </fieldset>
++      <p role="status" className="mt-2 text-xs">
++        {e.notice || (e.dirty ? "Unsaved changes" : "")}
++      </p>
++    </div>
++  );
++}
++export function PersonalAppearance() {
++  const { mediaBar, serverSkin, accountAppearance } = useContext(BrandingContext);
++  const editor = useEditor(accountAppearance, mediaBar, serverSkin);
++  return (
++    <section className="bg-card border-border rounded-2xl border p-5">
++      <h2 className="text-lg font-semibold">Account appearance</h2>
++      <p className="text-muted-foreground mt-1 mb-5 text-sm">
++        Your choices follow this account across browsers and profiles. Unchanged settings follow the
++        server.
++      </p>
++      <AppearanceControls editor={editor} importOld />
++    </section>
++  );
++}
++
+ function MediaBarControls({
+   options,
+   update,
+@@ -161,8 +379,8 @@ export function MediaBarDefaults({
+   return (
+     <div className="max-w-lg">
+       <p className="text-muted-foreground text-sm">
+-        Applies across web skins. Anyone who customizes the bar on Home keeps their own settings in
+-        that browser until they choose “Use server defaults”.
++        Applies to all accounts and web skins. Individual account choices take priority for the
++        fields they customize.
+       </p>
+       <MediaBarControls
+         options={options}
+@@ -187,9 +405,15 @@ export function MediaBarSettings({
+   bar: ReturnType<typeof useMediaBarOptions>;
+   onRotationChange: () => void;
+ }) {
+-  const { options, open, setOpen, saved, update } = bar;
++  const { editor, open, setOpen } = bar;
+   return (
+-    <Popover open={open} onOpenChange={setOpen}>
++    <Popover
++      open={open}
++      onOpenChange={(next) => {
++        if (!next) editor.discard();
++        setOpen(next);
++      }}
++    >
+       <PopoverTrigger asChild>
+         <button
+           type="button"
+@@ -204,7 +428,7 @@ export function MediaBarSettings({
+         align="end"
+         collisionPadding={12}
+         aria-label="Media bar settings"
+-        className="w-[min(340px,calc(100vw-24px))] p-4 text-sm"
++        className="max-h-[min(86dvh,var(--radix-popover-content-available-height))] w-[min(360px,calc(100vw-24px))] overflow-y-auto p-4 text-sm"
+       >
+         <div className="flex items-center justify-between">
+           <strong className="text-base">Media bar</strong>
+@@ -212,32 +436,15 @@ export function MediaBarSettings({
+             type="button"
+             className="hover:bg-muted cursor-pointer rounded-full p-2"
+             aria-label="Close settings"
+-            onClick={() => setOpen(false)}
+-          >
+-            <X size={16} />
+-          </button>
+-        </div>
+-        <MediaBarControls options={options} update={update} onRotationChange={onRotationChange} />
+-        <div className="flex items-center justify-between gap-2 text-xs">
+-          <span className="text-muted-foreground" role="status">
+-            {saved
+-              ? bar.custom
+-                ? "Personal settings"
+-                : "Following server"
+-              : "Storage unavailable"}
+-          </span>
+-          <button
+-            type="button"
+-            className="hover:bg-muted flex cursor-pointer items-center gap-1 rounded-md p-2"
+             onClick={() => {
+-              onRotationChange();
+-              bar.reset();
++              editor.discard();
++              setOpen(false);
+             }}
+           >
+-            <RotateCcw size={14} />
+-            Use server defaults
++            <X size={16} />
+           </button>
+         </div>
++        <AppearanceControls editor={editor} home onRotationChange={onRotationChange} />
+       </PopoverContent>
+     </Popover>
+   );
+diff --git a/web/src/contexts/BrandingProvider.tsx b/web/src/contexts/BrandingProvider.tsx
+index 9561b7d574d394fe3c5080886a4d0d041efee5c2..d66d6ce313b34d50b9d3663b2dfb70b0db623b3f 100644
+--- a/web/src/contexts/BrandingProvider.tsx
++++ b/web/src/contexts/BrandingProvider.tsx
+@@ -1,5 +1,6 @@
+ import "@/styles/abyss.css";
+ import "@/styles/sinclair.css";
++import { useAppearance, type AccountAppearance } from "@/hooks/useAppearance";
+ import { skinId } from "@/skins";
+ import { createContext, useEffect } from "react";
+ import type { ReactNode } from "react";
+@@ -34,6 +35,8 @@ interface BrandingApiResponse {
+ }
+ 
+ export interface BrandingContextValue {
++  accountAppearance?: AccountAppearance;
++  serverSkin?: string;
+   mediaBar?: string;
+   serverName: string;
+   /** The subtitle an administrator set; empty when unset. `useServerBranding` supplies the translated default. */
+@@ -142,17 +145,20 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
+   const { data } = useQuery<BrandingApiResponse>({
+     queryKey: themeKeys.branding(),
+     queryFn: () => v2("GET /api/v2/theme/branding"),
+-    staleTime: 5 * 60_000,
++    staleTime: 30_000,
++    refetchInterval: 60_000,
+   });
+ 
+-  const value = mapResponse(data);
++  const accountAppearance = useAppearance();
++  const value = { ...mapResponse(data), accountAppearance, serverSkin: skinId(data?.web_skin) };
++  const selected = accountAppearance.values?.skin ?? data?.web_skin;
+   useEffect(() => {
+     if (!data) return;
+     const root = document.documentElement;
+-    const skin = skinId(data.web_skin);
++    const skin = skinId(selected);
+     if (skin) root.dataset.siloSkin = skin;
+     else delete root.dataset.siloSkin;
+-  }, [data]);
++  }, [data, selected]);
+ 
+   useEffect(() => {
+     setAppDocumentTitle(value.serverName);
+diff --git a/web/src/lib/settingsContract.ts b/web/src/lib/settingsContract.ts
+index 2b60f7106c090ce5d34121ad739da7150d3d228d..770529eb43303a77a08695b886dd1badb5dd6950 100644
+--- a/web/src/lib/settingsContract.ts
++++ b/web/src/lib/settingsContract.ts
+@@ -9,7 +9,7 @@
+  */
+ 
+ export const SETTINGS_API_VERSION = 1;
+-export const SETTINGS_REVISION = 38;
++export const SETTINGS_REVISION = 39;
+ 
+ export interface SettingSuggestedOption {
+   value: string;
+@@ -305,6 +305,26 @@ export const SETTING_KEYS = {
+   SUBTITLE_MATCHES_DEVICE: "subtitle.matches_device",
+   /** App language */
+   UI_APP_LANGUAGE: "ui.app_language",
++  /** Metadata */
++  UI_BAR_DETAILS: "ui.bar_details",
++  /** Bottom fade */
++  UI_BAR_FADE: "ui.bar_fade",
++  /** Media bar height */
++  UI_BAR_HEIGHT: "ui.bar_height",
++  /** Brightness */
++  UI_BAR_LIGHT: "ui.bar_light",
++  /** Title artwork */
++  UI_BAR_LOGO: "ui.bar_logo",
++  /** Media bar look */
++  UI_BAR_LOOK: "ui.bar_look",
++  /** Synopsis */
++  UI_BAR_OVERVIEW: "ui.bar_overview",
++  /** Vertical focus */
++  UI_BAR_POSITION: "ui.bar_position",
++  /** Auto-rotate */
++  UI_BAR_ROTATE: "ui.bar_rotate",
++  /** Slide duration */
++  UI_BAR_SECONDS: "ui.bar_seconds",
+   /** Poster badges */
+   UI_CARD_OVERLAYS: "ui.card_overlays",
+   /** Card overlays enabled */
+@@ -355,6 +375,8 @@ export const SETTING_KEYS = {
+   UI_TIME_FORMAT: "ui.time_format",
+   /** Show title art */
+   UI_TITLE_ART: "ui.title_art",
++  /** Web skin */
++  UI_WEB_SKIN: "ui.web_skin",
+   /** Watch Party playback controls */
+   WATCH_PARTY_GUEST_CONTROL_POLICY: "watch_party.guest_control_policy",
+ } as const;
+@@ -1451,6 +1473,180 @@ export const SETTING_DEFINITIONS: Record<SettingKey, SettingDefinition> = {
+     suggestedOptions: "app_languages",
+     unsetLabel: "Match device",
+   },
++  "ui.bar_details": {
++    key: "ui.bar_details",
++    type: "boolean",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: true,
++    label: "Metadata",
++    description: "Account preference for Metadata. Unset follows the web server default.",
++    category: "appearance",
++    control: "switch",
++    platforms: ["web"],
++  },
++  "ui.bar_fade": {
++    key: "ui.bar_fade",
++    type: "integer",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: 7,
++    label: "Bottom fade",
++    description: "Account preference for Bottom fade. Unset follows the web server default.",
++    category: "appearance",
++    control: "slider",
++    platforms: ["web"],
++    minimum: 0,
++    maximum: 85,
++  },
++  "ui.bar_height": {
++    key: "ui.bar_height",
++    type: "number",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: 26.55,
++    label: "Media bar height",
++    description: "Account preference for Media bar height. Unset follows the web server default.",
++    category: "appearance",
++    control: "slider",
++    platforms: ["web"],
++    minimum: 24,
++    maximum: 46,
++  },
++  "ui.bar_light": {
++    key: "ui.bar_light",
++    type: "integer",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: 96,
++    label: "Brightness",
++    description: "Account preference for Brightness. Unset follows the web server default.",
++    category: "appearance",
++    control: "slider",
++    platforms: ["web"],
++    minimum: 50,
++    maximum: 115,
++  },
++  "ui.bar_logo": {
++    key: "ui.bar_logo",
++    type: "boolean",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: true,
++    label: "Title artwork",
++    description: "Account preference for Title artwork. Unset follows the web server default.",
++    category: "appearance",
++    control: "switch",
++    platforms: ["web"],
++  },
++  "ui.bar_look": {
++    key: "ui.bar_look",
++    type: "enum",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: "Classic",
++    label: "Media bar look",
++    description: "Account preference for Media bar look. Unset follows the web server default.",
++    category: "appearance",
++    control: "select",
++    platforms: ["web"],
++    values: [
++      { value: "Classic", label: "Classic", introducedIn: 39 },
++      { value: "Cinematic", label: "Cinematic", introducedIn: 39 },
++    ],
++  },
++  "ui.bar_overview": {
++    key: "ui.bar_overview",
++    type: "boolean",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: true,
++    label: "Synopsis",
++    description: "Account preference for Synopsis. Unset follows the web server default.",
++    category: "appearance",
++    control: "switch",
++    platforms: ["web"],
++  },
++  "ui.bar_position": {
++    key: "ui.bar_position",
++    type: "integer",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: 32,
++    label: "Vertical focus",
++    description: "Account preference for Vertical focus. Unset follows the web server default.",
++    category: "appearance",
++    control: "slider",
++    platforms: ["web"],
++    minimum: 0,
++    maximum: 100,
++  },
++  "ui.bar_rotate": {
++    key: "ui.bar_rotate",
++    type: "boolean",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: true,
++    label: "Auto-rotate",
++    description: "Account preference for Auto-rotate. Unset follows the web server default.",
++    category: "appearance",
++    control: "switch",
++    platforms: ["web"],
++  },
++  "ui.bar_seconds": {
++    key: "ui.bar_seconds",
++    type: "integer",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: 8,
++    label: "Slide duration",
++    description: "Account preference for Slide duration. Unset follows the web server default.",
++    category: "appearance",
++    control: "slider",
++    platforms: ["web"],
++    minimum: 4,
++    maximum: 30,
++  },
+   "ui.card_overlays": {
+     key: "ui.card_overlays",
+     type: "object",
+@@ -1890,6 +2086,27 @@ export const SETTING_DEFINITIONS: Record<SettingKey, SettingDefinition> = {
+     control: "switch",
+     platforms: ["web", "ios", "tvos", "macos", "android", "android_tv"],
+   },
++  "ui.web_skin": {
++    key: "ui.web_skin",
++    type: "enum",
++    nullable: false,
++    persistence: "remote",
++    introducedIn: 39,
++    scopes: ["account"],
++    scopeIntroducedIn: [39],
++    resolutionOrder: ["account", "default"],
++    defaultValue: "default",
++    label: "Web skin",
++    description: "Account preference for Web skin. Unset follows the web server default.",
++    category: "appearance",
++    control: "select",
++    platforms: ["web"],
++    values: [
++      { value: "default", label: "Default", introducedIn: 39 },
++      { value: "abyss", label: "Abyss", introducedIn: 39 },
++      { value: "sinclair", label: "Sinclair", introducedIn: 39 },
++    ],
++  },
+   "watch_party.guest_control_policy": {
+     key: "watch_party.guest_control_policy",
+     type: "enum",
+diff --git a/web/src/pages/admin-settings/AppearanceSettings.tsx b/web/src/pages/admin-settings/AppearanceSettings.tsx
+index 090e7ec413a1525fef2dd1661d7ebd9e045c24f0..22b6b575fe28219c7bab1a88dae9925457248b1f 100644
+--- a/web/src/pages/admin-settings/AppearanceSettings.tsx
++++ b/web/src/pages/admin-settings/AppearanceSettings.tsx
+@@ -1,4 +1,5 @@
+ import { skins, skinId } from "@/skins";
++import { AccountDirectory } from "./AccountDirectory";
+ import { MediaBarDefaults } from "@/components/MediaBarSettings";
+ import { useMemo, useState } from "react";
+ import { AlertTriangle, Check, ImageIcon, RotateCcw } from "lucide-react";
+@@ -173,8 +174,7 @@ export default function AppearanceSettings() {
+         <FieldGroup label="Web skin">
+           <fieldset className="space-y-3 py-4">
+             <legend className="text-muted-foreground text-sm">
+-              Applies to everyone using Silo in a browser. Save to apply here. Refresh other tabs to
+-              see the change.
++              Default for web accounts without their own skin choice.
+             </legend>
+             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+               {skins.map(([key, name, description]) => {
+@@ -192,7 +192,10 @@ export default function AppearanceSettings() {
+                   >
+                     <span
+                       aria-hidden="true"
+-                      className={cn("flex h-20 overflow-hidden rounded-xl bg-black", key === "sinclair" && "bg-[#242744]")}
++                      className={cn(
++                        "flex h-20 overflow-hidden rounded-xl bg-black",
++                        key === "sinclair" && "bg-[#242744]",
++                      )}
+                     >
+                       <span
+                         className={cn(
+@@ -243,6 +246,9 @@ export default function AppearanceSettings() {
+             </p>
+           </fieldset>
+         </FieldGroup>
++        <FieldGroup label="Individual accounts">
++          <AccountDirectory />
++        </FieldGroup>
+         <FieldGroup label="Media bar defaults">
+           <MediaBarDefaults
+             value={form.getValue(MEDIA_BAR_KEY)}
+diff --git a/web/src/pages/settings/InterfaceSettings.tsx b/web/src/pages/settings/InterfaceSettings.tsx
+index cea86c6274925a63f8da2d425fbf7739a3350dcf..4468d50d012faf17d483e0cc9532a587a3059a93 100644
+--- a/web/src/pages/settings/InterfaceSettings.tsx
++++ b/web/src/pages/settings/InterfaceSettings.tsx
+@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, X } from "lucide-react";
+ import { toast } from "sonner";
+ 
+ import { v2ErrorText } from "@/api/v2/request";
++import { PersonalAppearance } from "@/components/MediaBarSettings";
+ import { PageHeader } from "@/components/page/PageHeader";
+ import { SettingsGroup } from "@/components/settings/SettingsGroup";
+ import { Button } from "@/components/ui/button";
+@@ -97,6 +98,7 @@ export default function InterfaceSettings() {
+         title={t("web.settings.interface.title")}
+         subtitle={t("web.settings.interface.subtitle")}
+       />
++      <PersonalAppearance />
+       {/* The preview sits beside the poster controls once there is room, and
+           stays in view while they scroll; at large poster sizes it can be
+           taller than the window, so it scrolls on its own. On narrow screens

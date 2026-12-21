@@ -1,0 +1,250 @@
+diff --git a/internal/apiv2/branding.go b/internal/apiv2/branding.go
+index 25645d6559527ceae5e1d11be720ddd698e7d5ee..25b90d15c2e8b2b299865b6c04121a29f040aec0 100644
+--- a/internal/apiv2/branding.go
++++ b/internal/apiv2/branding.go
+@@ -22,6 +22,7 @@ type BrandingService interface {
+ 	AssetData(ctx context.Context, kind branding.AssetKind, ref string) ([]byte, error)
+ }
+ type BrandingConfiguration struct {
++	WebSkin          string `json:"web_skin,omitempty"`
+ 	ServerName       string `json:"server_name"`
+ 	LoginSubtitle    string `json:"login_subtitle"`
+ 	AccentColor      string `json:"accent_color,omitempty"`
+@@ -69,7 +70,7 @@ func registerBranding(reg *Registry) {
+ 			snap = reg.deps.Branding.Load(ctx)
+ 			storage = reg.deps.Branding.HasStorage()
+ 		}
+-		return &BrandingOutput{Body: BrandingConfiguration{ServerName: snap.ServerName, LoginSubtitle: snap.LoginSubtitle, AccentColor: snap.AccentColor, WordmarkURL: brandingAssetURL(snap, branding.KindWordmark), MarkURL: brandingAssetURL(snap, branding.KindMark), FaviconURL: brandingAssetURL(snap, branding.KindFavicon), LoginBgURL: brandingAssetURL(snap, branding.KindLoginBg), StorageAvailable: storage}}, nil
++		return &BrandingOutput{Body: BrandingConfiguration{ServerName: snap.ServerName, LoginSubtitle: snap.LoginSubtitle, AccentColor: snap.AccentColor, WebSkin: snap.WebSkin, WordmarkURL: brandingAssetURL(snap, branding.KindWordmark), MarkURL: brandingAssetURL(snap, branding.KindMark), FaviconURL: brandingAssetURL(snap, branding.KindFavicon), LoginBgURL: brandingAssetURL(snap, branding.KindLoginBg), StorageAvailable: storage}}, nil
+ 	})
+ 	for _, method := range []string{http.MethodGet, http.MethodHead} {
+ 		id := "getBrandingAsset"
+diff --git a/internal/backup/restore_settings.go b/internal/backup/restore_settings.go
+index 1148cb291ecfd02d5daac251ac2f91cae633295d..dade52fbbb62df622f6374c76d311c10850fd249 100644
+--- a/internal/backup/restore_settings.go
++++ b/internal/backup/restore_settings.go
+@@ -99,6 +99,7 @@ var settingRulesByPage = []struct {
+ 		"theme.catalog_url":      SettingExternalService,
+ 		"branding.accent_color":  SettingPortable,
+ 		"branding.default_theme": SettingPortable,
++		branding.KeyWebSkin:      SettingPortable,
+ 		"overlays.":              SettingPortable,
+ 		"defaults.":              SettingPortable,
+ 		"ui.admin_theme_vars":    SettingPortable,
+diff --git a/internal/branding/branding.go b/internal/branding/branding.go
+index e43d0ed631243d487b3611045b6866d957af14f3..1b09e574b1f4f4dde36abe7746a630922ee454ca 100644
+--- a/internal/branding/branding.go
++++ b/internal/branding/branding.go
+@@ -40,6 +40,7 @@ const (
+ 	KeyServerName    = "branding.server_name"
+ 	KeyLoginSubtitle = "branding.login_subtitle"
+ 	KeyAccentColor   = "branding.accent_color"
++	KeyWebSkin       = "branding.web_skin"
+ 	// KeyDefaultTheme is the retired admin default theme. The web client has
+ 	// one theme and ignores it; only the frozen /api/v1 branding response still
+ 	// reports it, until v1 retires.
+diff --git a/internal/branding/render.go b/internal/branding/render.go
+index 88206d3cfb5e7c4f8432e232c349cb6ea3fe85bd..04d2149d86d414960022f89d1c47bf201f1839e1 100644
+--- a/internal/branding/render.go
++++ b/internal/branding/render.go
+@@ -10,6 +10,7 @@ import (
+ // the input to HTML templating, manifest generation, and the public API
+ // response.
+ type Snapshot struct {
++	WebSkin       string
+ 	ServerName    string
+ 	LoginSubtitle string
+ 	AccentColor   string // "" when unset
+@@ -59,6 +60,7 @@ func (s Snapshot) RenderKey() string {
+ 	return strings.Join([]string{
+ 		s.ServerName,
+ 		s.LoginSubtitle,
++		s.WebSkin,
+ 		s.AccentColor,
+ 		s.assets[KindWordmark],
+ 		s.assets[KindMark],
+@@ -81,6 +83,9 @@ const indexFaviconLink = `<link rel="icon" href="/favicon.ico" sizes="any" />`
+ // degrades gracefully to the bundled defaults.
+ func RenderIndexHTML(index []byte, snap Snapshot) []byte {
+ 	out := string(index)
++	if snap.WebSkin == "abyss" {
++		out = strings.Replace(out, `data-theme="midnight-cinema"`, `data-theme="midnight-cinema" data-silo-skin="abyss"`, 1)
++	}
+ 
+ 	out = strings.Replace(out,
+ 		"<title>Silo</title>",
+diff --git a/internal/branding/service.go b/internal/branding/service.go
+index faaba35856149d45f94d71515e46a7a37805667e..24ac3a92dd1ae8960c439662bee1c3ea0cdaeaeb 100644
+--- a/internal/branding/service.go
++++ b/internal/branding/service.go
+@@ -89,6 +89,9 @@ func (s *Service) Load(ctx context.Context) Snapshot {
+ 		DefaultTheme:  get(KeyDefaultTheme),
+ 		assets:        make(map[AssetKind]string, len(assetSpecs)),
+ 	}
++	if get(KeyWebSkin) == "abyss" {
++		snap.WebSkin = "abyss"
++	}
+ 	for kind, spec := range assetSpecs {
+ 		if ref := get(spec.settingKey); ref != "" {
+ 			snap.assets[kind] = ref
+@@ -110,7 +113,7 @@ func (s *Service) ServerName(ctx context.Context) (string, error) {
+ 
+ // readSettings returns every branding setting that has a value.
+ func (s *Service) readSettings(ctx context.Context) map[string]string {
+-	keys := []string{KeyServerName, KeyLoginSubtitle, KeyAccentColor, KeyDefaultTheme}
++	keys := []string{KeyServerName, KeyLoginSubtitle, KeyAccentColor, KeyWebSkin, KeyDefaultTheme}
+ 	for _, spec := range assetSpecs {
+ 		keys = append(keys, spec.settingKey)
+ 	}
+diff --git a/web/src/contexts/BrandingProvider.tsx b/web/src/contexts/BrandingProvider.tsx
+index 3c031d26f3ad444a3b36d02a4495f7671c1c23c6..9e64d2674ffe0dd9676b4bd5f042be587700c039 100644
+--- a/web/src/contexts/BrandingProvider.tsx
++++ b/web/src/contexts/BrandingProvider.tsx
+@@ -1,3 +1,4 @@
++import "@/styles/abyss.css";
+ import { createContext, useEffect } from "react";
+ import type { ReactNode } from "react";
+ import { useQuery } from "@tanstack/react-query";
+@@ -18,6 +19,7 @@ const SERVER_DEFAULT_LOGIN_SUBTITLE = "Sign in with an existing account.";
+ 
+ /** Raw shape of GET /theme/branding. All fields optional / additive. */
+ interface BrandingApiResponse {
++  web_skin?: string;
+   server_name?: string;
+   login_subtitle?: string;
+   accent_color?: string;
+@@ -132,13 +134,19 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
+   // arrives (or if it ultimately fails) `data` is undefined and mapResponse
+   // falls back to defaults, so the UI degrades gracefully without swallowing
+   // the error state.
+-  const { data } = useQuery({
++  const { data } = useQuery<BrandingApiResponse>({
+     queryKey: themeKeys.branding(),
+     queryFn: () => v2("GET /api/v2/theme/branding"),
+     staleTime: 5 * 60_000,
+   });
+ 
+   const value = mapResponse(data);
++  useEffect(() => {
++    if (!data) return;
++    const root = document.documentElement;
++    if (data.web_skin === "abyss") root.dataset.siloSkin = "abyss";
++    else delete root.dataset.siloSkin;
++  }, [data]);
+ 
+   useEffect(() => {
+     setAppDocumentTitle(value.serverName);
+diff --git a/web/src/pages/admin-settings/AppearanceSettings.tsx b/web/src/pages/admin-settings/AppearanceSettings.tsx
+index 46d2f5e2b1924cc7feadb276d018915eb0c7915e..7b176cc3241e73b7b8b90149cde04124db5f5512 100644
+--- a/web/src/pages/admin-settings/AppearanceSettings.tsx
++++ b/web/src/pages/admin-settings/AppearanceSettings.tsx
+@@ -68,6 +68,7 @@ const ACCENT_PRESETS = [
+   "#64748b",
+ ];
+ 
++const SKIN_KEY = "branding.web_skin";
+ const ACCENT_KEY = "branding.accent_color";
+ const OVERLAYS_ENABLED_KEY = "overlays.enabled";
+ const OVERLAY_DEFAULTS_KEY = "defaults.card_overlays";
+@@ -89,7 +90,7 @@ const TITLE_ART = SETTING_DEFINITIONS[SETTING_KEYS.UI_TITLE_ART];
+  */
+ const OVERLAY_KEYS = [OVERLAYS_ENABLED_KEY, OVERLAY_DEFAULTS_KEY];
+ const TITLE_ART_KEYS = [TITLE_ART_DEFAULT_KEY];
+-const KEYS = [ACCENT_KEY, ...OVERLAY_KEYS, ...TITLE_ART_KEYS];
++const KEYS = [SKIN_KEY, ACCENT_KEY, ...OVERLAY_KEYS, ...TITLE_ART_KEYS];
+ 
+ /**
+  * Silo's built-in overlay configuration, derived from the registry's own
+@@ -166,6 +167,92 @@ export default function AppearanceSettings() {
+       <SettingsPageHeader title={t("web.admin.settings.appearance.title")} />
+ 
+       <div className="flex-1 space-y-5">
++        <FieldGroup label="Web skin">
++          <fieldset className="space-y-3 py-4">
++            <legend className="text-muted-foreground text-sm">
++              Applies to everyone using Silo in a browser. Save to apply here. Refresh other tabs to
++              see the change.
++            </legend>
++            <div className="grid gap-3 sm:grid-cols-2">
++              {(
++                [
++                  [
++                    "default",
++                    "Default",
++                    "Cinema Dark with your server accent and standard spacing.",
++                  ],
++                  [
++                    "abyss",
++                    "Abyss",
++                    "Full-width desktop Home with floating navigation and a menu drawer.",
++                  ],
++                ] as const
++              ).map(([key, name, description]) => {
++                const abyss = key === "abyss";
++                const selected = (form.getValue(SKIN_KEY) === "abyss") === abyss;
++                return (
++                  <label
++                    key={key}
++                    className={cn(
++                      "relative flex cursor-pointer flex-col gap-2 rounded-2xl border p-3",
++                      selected
++                        ? "border-primary bg-accent"
++                        : "border-border bg-card hover:bg-accent/50",
++                    )}
++                  >
++                    <span
++                      aria-hidden="true"
++                      className="flex h-20 overflow-hidden rounded-xl bg-black"
++                    >
++                      <span
++                        className={cn(
++                          "flex flex-col gap-2 bg-white/15 p-2",
++                          abyss ? "m-2 w-5 rounded-full" : "w-1/4",
++                        )}
++                      >
++                        <span className="h-1 rounded-full bg-white/80" />
++                        <span className="h-1 rounded-full bg-white/40" />
++                        <span className="h-1 rounded-full bg-white/40" />
++                      </span>
++                      <span
++                        className={cn(
++                          "flex flex-1 flex-col justify-end bg-linear-to-tr from-black via-slate-800 to-orange-200/70",
++                          abyss ? "gap-3 px-5 py-2" : "gap-1 p-2",
++                        )}
++                      >
++                        <span
++                          className={cn(
++                            "h-2 w-1/4 rounded-full",
++                            abyss ? "bg-white" : "bg-primary",
++                          )}
++                        />
++                        <span className={cn("flex", abyss ? "gap-3" : "gap-1")}>
++                          {[1, 2, 3, 4].map((n) => (
++                            <span key={n} className="h-5 flex-1 rounded bg-white/30" />
++                          ))}
++                        </span>
++                      </span>
++                    </span>
++                    <span className="flex items-center gap-2 font-semibold">
++                      <input
++                        type="radio"
++                        name="web-skin"
++                        value={key}
++                        checked={selected}
++                        onChange={() => form.setValue(SKIN_KEY, abyss ? "abyss" : "")}
++                      />
++                      {name}
++                    </span>
++                    <span className="text-muted-foreground text-sm">{description}</span>
++                  </label>
++                );
++              })}
++            </div>
++            <p className="text-muted-foreground text-xs">
++              High contrast takes priority. Choosing Default restores the saved accent.
++            </p>
++          </fieldset>
++        </FieldGroup>
+         <FieldGroup label={t("web.admin.settings.appearance.logos.group")}>
+           {!assetStorageAvailable && (
+             <div className="mt-3 flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">

@@ -1,0 +1,11 @@
+# Set these in the updater process environment. No credentials belong here.
+SAIL_STATE=/srv/sail/state
+SAIL_BIND=127.0.0.1:8090
+SAIL_HOSTNAME=silo
+# SAIL_MOVIES=/srv/library/movies
+# SAIL_SERIES=/srv/library/series
+# SAIL_EXTRA_MOVIES=/srv/extras/movies
+# SAIL_EXTRA_SERIES=/srv/extras/series
+# SAIL_AVATARS=/srv/sail/avatars
+# SAIL_RENDER_DEVICE=/dev/dri/renderD128
+# SAIL_RENDER_GROUP=REPLACE_WITH_GROUP_ID

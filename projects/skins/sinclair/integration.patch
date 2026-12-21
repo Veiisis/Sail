@@ -1,0 +1,160 @@
+diff --git a/internal/api/handlers/webskin_test.go b/internal/api/handlers/webskin_test.go
+index ebcbf73c01149fc23eda913dc7032208d992a82d..2a40db4714dc44d1e690a40d60484d9aaf2fcef3 100644
+--- a/internal/api/handlers/webskin_test.go
++++ b/internal/api/handlers/webskin_test.go
+@@ -5,7 +5,7 @@ import "testing"
+ func TestSkinPickerSettingsSave(t *testing.T) {
+ 	settings := &fakeServerSettingsStore{values: map[string]string{"branding.accent_color": "#ec4899"}}
+ 	h := &AdminHandler{SettingsRepo: settings}
+-	for _, value := range []string{"abyss", ""} {
++	for _, value := range []string{"", "sinclair", "abyss", ""} {
+ 		result, err := h.UpdateAdminSettings(t.Context(), map[string]string{"branding.web_skin": value}, nil)
+ 		if err != nil {
+ 			t.Fatal(err)
+diff --git a/internal/branding/render.go b/internal/branding/render.go
+index 0e10f41df732509645aabae1993e592e4a36be23..ef7ac9c5c4b9a4a183b252ed444bedbe5add48a3 100644
+--- a/internal/branding/render.go
++++ b/internal/branding/render.go
+@@ -84,8 +84,8 @@ const indexFaviconLink = `<link rel="icon" href="/favicon.ico" sizes="any" />`
+ // degrades gracefully to the bundled defaults.
+ func RenderIndexHTML(index []byte, snap Snapshot) []byte {
+ 	out := string(index)
+-	if snap.WebSkin == "abyss" {
+-		out = strings.Replace(out, `data-theme="midnight-cinema"`, `data-theme="midnight-cinema" data-silo-skin="abyss"`, 1)
++	if id := knownWebSkin(snap.WebSkin); id != "" {
++		out = strings.Replace(out, `data-theme="midnight-cinema"`, `data-theme="midnight-cinema" data-silo-skin="`+id+`"`, 1)
+ 	}
+ 
+ 	out = strings.Replace(out,
+diff --git a/internal/branding/service.go b/internal/branding/service.go
+index 57a76f37fc201d02998557f9bb2bbb565501ec37..2971b365e30a224d20f000c58214c5a278da626b 100644
+--- a/internal/branding/service.go
++++ b/internal/branding/service.go
+@@ -90,9 +90,7 @@ func (s *Service) Load(ctx context.Context) Snapshot {
+ 		DefaultTheme:  get(KeyDefaultTheme),
+ 		assets:        make(map[AssetKind]string, len(assetSpecs)),
+ 	}
+-	if get(KeyWebSkin) == "abyss" {
+-		snap.WebSkin = "abyss"
+-	}
++	snap.WebSkin = knownWebSkin(get(KeyWebSkin))
+ 	for kind, spec := range assetSpecs {
+ 		if ref := get(spec.settingKey); ref != "" {
+ 			snap.assets[kind] = ref
+@@ -353,3 +351,11 @@ func firstNonEmpty(values ...string) string {
+ 	}
+ 	return ""
+ }
++
++func knownWebSkin(id string) string {
++	switch id {
++	case "abyss", "sinclair":
++		return id
++	}
++	return ""
++}
+diff --git a/internal/branding/webskin_test.go b/internal/branding/webskin_test.go
+index 509b271436030e1b38f3c0ba3d7ee46d2dd4bf04..2d4dff57f4f26c01567ae48414207b99f2a34558 100644
+--- a/internal/branding/webskin_test.go
++++ b/internal/branding/webskin_test.go
+@@ -15,12 +15,21 @@ func TestWebSkinRoundtrip(t *testing.T) {
+ 	settings := skinSettings{}
+ 	svc := NewService(settings, nil)
+ 	before := svc.Load(t.Context()).RenderKey()
+-	for _, choice := range []string{"", "abyss", "default", "abyss", "other", ""} {
++	var last string
++	for _, choice := range []string{"", "sinclair", "abyss", "", "default", "abyss", "other", "<script>", ""} {
+ 		settings[KeyWebSkin] = choice
+ 		s := svc.Load(t.Context())
+-		active := choice == "abyss"
++		active := choice == "abyss" || choice == "sinclair"
+ 		html := string(RenderIndexHTML([]byte(`<html data-theme="midnight-cinema"><head><title>Silo</title></head>`), s))
+-		if (s.RenderKey() != before) != active || strings.Contains(html, `data-silo-skin="abyss"`) != active || (s.WebSkin == "abyss") != active {
++		want := ""
++		if active {
++			want = choice
++		}
++		if choice == "abyss" && s.RenderKey() == last {
++			t.Fatal("unchanged cache key")
++		}
++		last = s.RenderKey()
++		if (s.RenderKey() != before) != active || strings.Contains(html, `data-silo-skin="`+choice+`"`) != active || strings.Contains(html, "data-silo-skin=") != active || s.WebSkin != want {
+ 			t.Fatal(choice, html)
+ 		}
+ 	}
+diff --git a/web/src/contexts/BrandingProvider.tsx b/web/src/contexts/BrandingProvider.tsx
+index 664d8d201a37649c42e423cd6cd797a14e306979..9561b7d574d394fe3c5080886a4d0d041efee5c2 100644
+--- a/web/src/contexts/BrandingProvider.tsx
++++ b/web/src/contexts/BrandingProvider.tsx
+@@ -1,4 +1,6 @@
+ import "@/styles/abyss.css";
++import "@/styles/sinclair.css";
++import { skinId } from "@/skins";
+ import { createContext, useEffect } from "react";
+ import type { ReactNode } from "react";
+ import { useQuery } from "@tanstack/react-query";
+@@ -147,7 +149,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
+   useEffect(() => {
+     if (!data) return;
+     const root = document.documentElement;
+-    if (data.web_skin === "abyss") root.dataset.siloSkin = "abyss";
++    const skin = skinId(data.web_skin);
++    if (skin) root.dataset.siloSkin = skin;
+     else delete root.dataset.siloSkin;
+   }, [data]);
+ 
+diff --git a/web/src/pages/admin-settings/AppearanceSettings.tsx b/web/src/pages/admin-settings/AppearanceSettings.tsx
+index 0ba22c1b09ec6c7b72e73db08f2c449558f2b9bb..090e7ec413a1525fef2dd1661d7ebd9e045c24f0 100644
+--- a/web/src/pages/admin-settings/AppearanceSettings.tsx
++++ b/web/src/pages/admin-settings/AppearanceSettings.tsx
+@@ -1,3 +1,4 @@
++import { skins, skinId } from "@/skins";
+ import { MediaBarDefaults } from "@/components/MediaBarSettings";
+ import { useMemo, useState } from "react";
+ import { AlertTriangle, Check, ImageIcon, RotateCcw } from "lucide-react";
+@@ -175,23 +176,10 @@ export default function AppearanceSettings() {
+               Applies to everyone using Silo in a browser. Save to apply here. Refresh other tabs to
+               see the change.
+             </legend>
+-            <div className="grid gap-3 sm:grid-cols-2">
+-              {(
+-                [
+-                  [
+-                    "default",
+-                    "Default",
+-                    "Cinema Dark with your server accent and standard spacing.",
+-                  ],
+-                  [
+-                    "abyss",
+-                    "Abyss",
+-                    "Full-width desktop Home with floating navigation and a menu drawer.",
+-                  ],
+-                ] as const
+-              ).map(([key, name, description]) => {
+-                const abyss = key === "abyss";
+-                const selected = (form.getValue(SKIN_KEY) === "abyss") === abyss;
++            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
++              {skins.map(([key, name, description]) => {
++                const abyss = key !== "";
++                const selected = skinId(form.getValue(SKIN_KEY)) === key;
+                 return (
+                   <label
+                     key={key}
+@@ -204,7 +192,7 @@ export default function AppearanceSettings() {
+                   >
+                     <span
+                       aria-hidden="true"
+-                      className="flex h-20 overflow-hidden rounded-xl bg-black"
++                      className={cn("flex h-20 overflow-hidden rounded-xl bg-black", key === "sinclair" && "bg-[#242744]")}
+                     >
+                       <span
+                         className={cn(
+@@ -241,7 +229,7 @@ export default function AppearanceSettings() {
+                         name="web-skin"
+                         value={key}
+                         checked={selected}
+-                        onChange={() => form.setValue(SKIN_KEY, abyss ? "abyss" : "")}
++                        onChange={() => form.setValue(SKIN_KEY, key)}
+                       />
+                       {name}
+                     </span>

@@ -1,0 +1,579 @@
+diff --git a/web/src/components/ImageUploadField.tsx b/web/src/components/ImageUploadField.tsx
+index e10764144f98a8b050a9af2efd4fed19997d44bd..9482514b72b6f4b63c999b4c29dc9ed1fcb5ca87 100644
+--- a/web/src/components/ImageUploadField.tsx
++++ b/web/src/components/ImageUploadField.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useRef } from "react";
++import { useCallback, useEffect, useMemo, useRef } from "react";
+ import { Label } from "@/components/ui/label";
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+@@ -31,7 +31,14 @@ export function ImageUploadField({
+   const t = useT();
+   const inputRef = useRef<HTMLInputElement>(null);
+ 
+-  const previewUrl = file ? URL.createObjectURL(file) : currentUrl;
++  const localUrl = useMemo(() => (file ? URL.createObjectURL(file) : undefined), [file]);
++  useEffect(
++    () => () => {
++      if (localUrl) URL.revokeObjectURL(localUrl);
++    },
++    [localUrl],
++  );
++  const previewUrl = localUrl ?? currentUrl;
+ 
+   const handleDrop = useCallback(
+     (event: React.DragEvent) => {
+diff --git a/web/src/components/profiles/ProfileEditorDialog.tsx b/web/src/components/profiles/ProfileEditorDialog.tsx
+index d3341d88960d034af1f12c9d7693b155d1fac6d1..32f81b153b74e07ff510781698a2bf9604c1d7a6 100644
+--- a/web/src/components/profiles/ProfileEditorDialog.tsx
++++ b/web/src/components/profiles/ProfileEditorDialog.tsx
+@@ -210,11 +210,6 @@ function ProfileEditorForm({
+   const selectedCategory = avatarCategories.find((category) =>
+     category.presets.some((preset) => preset.id === draft.avatarPreset),
+   );
+-  const [categoryID, setCategoryID] = useState<string>();
+-  const category =
+-    avatarCategories.find((option) => option.id === categoryID) ??
+-    selectedCategory ??
+-    avatarCategories[0]!;
+   const [errors, setErrors] = useState<ValidationErrors>({});
+   const [contentRatingTouched, setContentRatingTouched] = useState(false);
+   const [libraryAccessTouched, setLibraryAccessTouched] = useState(false);
+@@ -511,83 +506,19 @@ function ProfileEditorForm({
+           </div>
+         </div>
+ 
+-        {farmAvatarsSupported && (
+-          <div className="space-y-3">
+-            <div className="space-y-1">
+-              <Label>{t("web.profiles.editor.presets")}</Label>
+-              {!keepUpload && !avatarFile && (
+-                <p className="text-muted-foreground text-xs">
+-                  {t("web.profiles.editor.presetsHint")}
+-                </p>
+-              )}
+-            </div>
+-            <div
+-              className="flex flex-wrap gap-2"
+-              role="group"
+-              aria-label={t("web.profiles.editor.presets")}
+-            >
+-              {avatarCategories.map((option) => (
+-                <Button
+-                  type="button"
+-                  key={option.id}
+-                  variant={option === category ? "default" : "outline"}
+-                  size="sm"
+-                  aria-pressed={option === category}
+-                  onClick={() => setCategoryID(option.id)}
+-                >
+-                  {option.label}
+-                </Button>
+-              ))}
+-            </div>
+-            <div
+-              className="grid grid-cols-4 gap-3 sm:grid-cols-8"
+-              role="group"
+-              aria-label={category.label}
+-            >
+-              {category.presets.map((preset) => {
+-                const selected = !avatarFile && preset.id === draft.avatarPreset;
+-                return (
+-                  <button
+-                    key={preset.id}
+-                    type="button"
+-                    onClick={() => selectPreset(preset.id)}
+-                    className={cn(
+-                      "relative aspect-square w-full max-w-20 justify-self-center rounded-full transition-shadow focus-visible:outline-2 focus-visible:outline-offset-4",
+-                      selected
+-                        ? "ring-primary ring-offset-background ring-2 ring-offset-2"
+-                        : "hover:ring-primary/50 hover:ring-2",
+-                    )}
+-                    aria-pressed={selected}
+-                    title={preset.label}
+-                  >
+-                    <img src={preset.url} alt={preset.label} className="size-full rounded-full" />
+-                    {selected && (
+-                      <span className="bg-primary text-primary-foreground absolute end-0 bottom-0 grid size-5 place-items-center rounded-full">
+-                        <Check className="size-3.5" aria-hidden="true" />
+-                      </span>
+-                    )}
+-                  </button>
+-                );
+-              })}
+-            </div>
+-          </div>
+-        )}
+-
+-        {save ? null : avatarUploadEnabled ? (
+-          <ImageUploadField
+-            label={t("web.profiles.editor.customUpload")}
+-            currentUrl={existingUploadedAvatarURL}
+-            file={avatarFile}
+-            onFileChange={setAvatarFile}
+-            onDelete={existingUploadedAvatarURL ? () => setAvatarChanged(true) : undefined}
++        {(!save || farmAvatarsSupported) && (
++          <PicturePicker
++            categories={avatarCategories}
++            farmAvatarsSupported={farmAvatarsSupported}
++            avatarUploadEnabled={!save && avatarUploadEnabled}
++            presetID={draft.avatarPreset}
++            avatarFile={avatarFile}
++            setAvatarFile={setAvatarFile}
++            selectPreset={selectPreset}
++            existingUploadedAvatarURL={existingUploadedAvatarURL}
++            onRemove={() => setAvatarChanged(true)}
++            showUnavailable={!save}
+           />
+-        ) : (
+-          <div className="rounded-md border border-dashed px-4 py-3 text-sm">
+-            <p className="font-medium">{t("web.profiles.editor.uploadsUnavailable")}</p>
+-            <p className="text-muted-foreground mt-1 text-xs">
+-              {t("web.profiles.editor.uploadsUnavailableHint")}
+-            </p>
+-          </div>
+         )}
+       </section>
+ 
+@@ -776,3 +707,143 @@ function ProfileEditorForm({
+     </form>
+   );
+ }
++
++export function PicturePicker({
++  categories: avatarCategories,
++  farmAvatarsSupported,
++  avatarUploadEnabled,
++  presetID,
++  avatarFile,
++  setAvatarFile,
++  selectPreset,
++  existingUploadedAvatarURL,
++  onRemove,
++  showUnavailable = true,
++}: {
++  categories: ReturnType<typeof useAvatarCategories>;
++  farmAvatarsSupported: boolean;
++  avatarUploadEnabled: boolean;
++  presetID: string;
++  avatarFile: File | null;
++  setAvatarFile: (file: File | null) => void;
++  selectPreset: (id: string) => void;
++  existingUploadedAvatarURL: string;
++  onRemove: () => void;
++  showUnavailable?: boolean;
++}) {
++  const t = useT();
++  const keepUpload = Boolean(existingUploadedAvatarURL);
++  const selectedCategory = avatarCategories.find((c) => c.presets.some((p) => p.id === presetID));
++  const [categoryID, setCategoryID] = useState<string>();
++  const category =
++    avatarCategories.find((option) => option.id === categoryID) ??
++    selectedCategory ??
++    avatarCategories[0]!;
++
++  const uploadOpen =
++    avatarUploadEnabled && (!farmAvatarsSupported || categoryID === "custom-upload");
++  return (
++    <>
++      {farmAvatarsSupported && (
++        <div className="space-y-3">
++          <div className="space-y-1">
++            <Label>{t("web.profiles.editor.presets")}</Label>
++            {!uploadOpen && !keepUpload && !avatarFile && (
++              <p className="text-muted-foreground text-xs">
++                {t("web.profiles.editor.presetsHint")}
++              </p>
++            )}
++          </div>
++          <div
++            className="flex flex-wrap gap-2"
++            role="group"
++            aria-label={t("web.profiles.editor.presets")}
++          >
++            {avatarCategories.map((option) => (
++              <Button
++                type="button"
++                key={option.id}
++                variant={!uploadOpen && option === category ? "default" : "outline"}
++                size="sm"
++                aria-pressed={!uploadOpen && option === category}
++                onClick={() => setCategoryID(option.id)}
++              >
++                {option.label}
++              </Button>
++            ))}
++            {avatarUploadEnabled && (
++              <Button
++                type="button"
++                size="sm"
++                variant={uploadOpen ? "default" : "outline"}
++                aria-pressed={uploadOpen}
++                onClick={() => setCategoryID("custom-upload")}
++              >
++                {t("web.profiles.editor.customUpload")}
++              </Button>
++            )}
++          </div>
++          {!uploadOpen && (
++            <div
++              className="grid grid-cols-4 gap-3 sm:grid-cols-8"
++              role="group"
++              aria-label={category.label}
++            >
++              {category.presets.map((preset) => {
++                const selected = !avatarFile && preset.id === presetID;
++                return (
++                  <button
++                    key={preset.id}
++                    type="button"
++                    onClick={() => selectPreset(preset.id)}
++                    className={cn(
++                      "relative aspect-square w-full max-w-20 justify-self-center rounded-full transition-shadow focus-visible:outline-2 focus-visible:outline-offset-4",
++                      selected
++                        ? "ring-primary ring-offset-background ring-2 ring-offset-2"
++                        : "hover:ring-primary/50 hover:ring-2",
++                    )}
++                    aria-pressed={selected}
++                    title={preset.label}
++                  >
++                    <img src={preset.url} alt={preset.label} className="size-full rounded-full" />
++                    {selected && (
++                      <span className="bg-primary text-primary-foreground absolute end-0 bottom-0 grid size-5 place-items-center rounded-full">
++                        <Check className="size-3.5" aria-hidden="true" />
++                      </span>
++                    )}
++                  </button>
++                );
++              })}
++            </div>
++          )}
++        </div>
++      )}
++
++      {avatarUploadEnabled
++        ? uploadOpen && (
++            <>
++              <ImageUploadField
++                label={t("web.profiles.editor.customUpload")}
++                currentUrl=""
++                file={avatarFile}
++                onFileChange={setAvatarFile}
++              />
++              <p className="text-muted-foreground text-xs">JPEG, PNG or WebP · 10 MiB max</p>
++              {existingUploadedAvatarURL && !avatarFile && (
++                <Button type="button" variant="outline" size="sm" onClick={onRemove}>
++                  Remove picture
++                </Button>
++              )}
++            </>
++          )
++        : showUnavailable && (
++            <div className="rounded-md border border-dashed px-4 py-3 text-sm">
++              <p className="font-medium">{t("web.profiles.editor.uploadsUnavailable")}</p>
++              <p className="text-muted-foreground mt-1 text-xs">
++                {t("web.profiles.editor.uploadsUnavailableHint")}
++              </p>
++            </div>
++          )}
++    </>
++  );
++}
+diff --git a/web/src/hooks/queries/admin/userProfiles.ts b/web/src/hooks/queries/admin/userProfiles.ts
+index a5d52c846eb673b69c606b30b163907089056a05..08ca0cb3dda592d2aac03cc5bd9d0014078f365e 100644
+--- a/web/src/hooks/queries/admin/userProfiles.ts
++++ b/web/src/hooks/queries/admin/userProfiles.ts
+@@ -122,6 +122,27 @@ export function useUpdateAdminUserProfile(userId: number) {
+   });
+ }
+ 
++export function useAdminPictureUpload(userId: number) {
++  const client = useQueryClient();
++  const context = captureProfileRequestContext();
++  return useMutation({
++    networkMode: "always",
++    retry: false,
++    mutationFn: async ({ id, file }: { id: string; file: File }): Promise<Profile> => {
++      const authority = context ?? captureAdminUserAuthority();
++      requireAdminUserAuthority(authority);
++      const profile = await v2("PUT /api/v2/admin/users/{id}/profiles/{profile_id}/avatar", {
++        path: { id: String(userId), profile_id: id },
++        form: { avatar: file },
++        profileContext: authority,
++      });
++      return profileFromV2(profile);
++    },
++    onError: failed("web.common.toast.profiles.avatarUploadFailed"),
++    onSettled: () => invalidateAccountProfiles(client, userId, context),
++  });
++}
++
+ export function useDeleteAdminUserProfile(userId: number) {
+   const client = useQueryClient();
+   const context = captureProfileRequestContext();
+diff --git a/web/src/pages/admin-users/detail/profiles/ProfileSetEditsCard.test.tsx b/web/src/pages/admin-users/detail/profiles/ProfileSetEditsCard.test.tsx
+index 3262a45d508ad2aaecc8a72a32297808ee971d5a..f5d647f99e2e3acbbb7d9a4f9733eef77e34d520 100644
+--- a/web/src/pages/admin-users/detail/profiles/ProfileSetEditsCard.test.tsx
++++ b/web/src/pages/admin-users/detail/profiles/ProfileSetEditsCard.test.tsx
+@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
+   capabilities: { profile_management: true, profile_set_edits: true } as Record<string, boolean>,
+   editsEnabled: [] as boolean[],
+   outcome: { wake_queued: false, applied: true } as Outcome,
++  upload: vi.fn(),
++  patch: vi.fn(),
+   cleared: [] as unknown[],
+ }));
+ 
+@@ -52,7 +54,10 @@ vi.mock("@/hooks/queries/admin/userProfiles", async (importOriginal) => {
+     }),
+     useAdminUserProfile: () => ({ data: undefined }),
+     useCreateAdminUserProfile: () => idle,
+-    useUpdateAdminUserProfile: () => idle,
++    useAdminPictureUpload: (id: number) => ({
++      mutateAsync: (args: unknown) => mocks.upload(id, args),
++    }),
++    useUpdateAdminUserProfile: () => ({ ...idle, mutateAsync: mocks.patch }),
+     useDeleteAdminUserProfile: () => idle,
+   };
+ });
+@@ -86,8 +91,14 @@ vi.mock("@/hooks/queries/admin/userActivity", () => ({
+ }));
+ vi.mock("@/hooks/queries/admin/libraries", () => ({ useAdminLibraries: () => ({ data: [] }) }));
+ vi.mock("@/hooks/queries/profiles", () => ({
+-  useProfiles: () => ({ data: [] }),
+-  useAvatarCategories: () => [],
++  useProfiles: () => ({ data: [], avatarUploadEnabled: true, farmAvatarsSupported: true }),
++  useAvatarCategories: () => [
++    {
++      id: "animals",
++      label: "Animals",
++      presets: [{ id: "farm-cow", label: "Cow", url: "/cow.png" }],
++    },
++  ],
+   useCreateProfile: () => ({}),
+   useUpdateProfile: () => ({}),
+   useUploadProfileAvatar: () => ({}),
+@@ -437,3 +448,37 @@ it("marks the profile the owner changed when the capability is on", () => {
+   expect(screen.getByText("Changed on this server")).toBeInTheDocument();
+   expect(screen.getByText("Changed here")).toBeInTheDocument();
+ });
++
++it("uploads to the chosen account and profile without a general update", async () => {
++  render(<ProfilesTab user={user} manageable />);
++  await userEvent.click(screen.getByRole("button", { name: "Actions for Kiddo" }));
++  await userEvent.click(screen.getByRole("menuitem", { name: "Change picture" }));
++  const dialog = within(await screen.findByRole("dialog"));
++  await userEvent.click(dialog.getByRole("button", { name: /upload/i }));
++  const file = new File(["fixture"], "avatar.png", { type: "image/png" });
++  const original = URL.createObjectURL;
++  const revoke = URL.revokeObjectURL;
++  try {
++    URL.createObjectURL = () => "blob:picture";
++    URL.revokeObjectURL = vi.fn();
++    await userEvent.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file);
++    await userEvent.click(dialog.getByRole("button", { name: "Save picture" }));
++    expect(mocks.upload).toHaveBeenCalledWith(user.id, { id: "p-kid", file });
++    expect(mocks.patch).not.toHaveBeenCalled();
++  } finally {
++    URL.createObjectURL = original;
++    URL.revokeObjectURL = revoke;
++  }
++});
++it("changes only the avatar when selecting a preset", async () => {
++  render(<ProfilesTab user={user} manageable />);
++  await userEvent.click(screen.getByRole("button", { name: "Actions for sam" }));
++  await userEvent.click(screen.getByRole("menuitem", { name: "Change picture" }));
++  await userEvent.click(await screen.findByTitle("Cow"));
++  await userEvent.click(screen.getByRole("button", { name: "Save picture" }));
++  expect(mocks.patch).toHaveBeenCalledWith({ id: "p-main", body: { avatar: "preset:farm-cow" } });
++});
++it("hides picture actions for a read-only account", () => {
++  render(<ProfilesTab user={user} manageable={false} />);
++  expect(screen.queryByRole("button", { name: "Actions for sam" })).toBeNull();
++});
+diff --git a/web/src/pages/admin-users/detail/profiles/ProfilesTab.tsx b/web/src/pages/admin-users/detail/profiles/ProfilesTab.tsx
+index 7674fcb1c2d9a56dfb919e1b21919a6dc3b9b929..53b9538d9c7a690517bd5feb138893d4f9fb3f15 100644
+--- a/web/src/pages/admin-users/detail/profiles/ProfilesTab.tsx
++++ b/web/src/pages/admin-users/detail/profiles/ProfilesTab.tsx
+@@ -6,6 +6,7 @@ import type { AdminUser, UserLibrary } from "@/api/types";
+ import type { AdminUserProfileActivity } from "@/api/v2/adminUserActivity";
+ import { ConfirmDialog } from "@/components/ConfirmDialog";
+ import {
++  PicturePicker,
+   ProfileEditorDialog,
+   type ProfileEditorSave,
+ } from "@/components/profiles/ProfileEditorDialog";
+@@ -31,6 +32,7 @@ import { Label } from "@/components/ui/label";
+ import { Skeleton } from "@/components/ui/skeleton";
+ import { useAdminLibraries } from "@/hooks/queries/admin/libraries";
+ import {
++  useAdminPictureUpload,
+   useAdminUserProfile,
+   useAdminUserProfileSetEdits,
+   useCreateAdminUserProfile,
+@@ -42,7 +44,8 @@ import {
+   useAdminUserProfileActivity,
+ } from "@/hooks/queries/admin/userActivity";
+ import { useAdminUserCapabilities, useAdminUsers } from "@/hooks/queries/admin/users";
+-import { useProfiles } from "@/hooks/queries/profiles";
++import { avatarPresetRef } from "@/lib/profile-avatars";
++import { useAvatarCategories, useProfiles } from "@/hooks/queries/profiles";
+ import { useT } from "@/i18n";
+ import { TOUCH_TARGETS } from "@/lib/touchTargets";
+ import { cn } from "@/lib/utils";
+@@ -84,6 +87,10 @@ export function ProfilesTab({ user, manageable }: { user: AdminUser; manageable:
+       .map((e) => e.profile_id),
+   );
+ 
++  const [picture, setPicture] = useState<{
++    userId: number;
++    profile: AdminUserProfileActivity;
++  } | null>(null);
+   const [editing, setEditing] = useState<Editing | null>(null);
+   const [pinTarget, setPinTarget] = useState<AdminUserProfileActivity | null>(null);
+   const [removePinTarget, setRemovePinTarget] = useState<AdminUserProfileActivity | null>(null);
+@@ -150,6 +157,7 @@ export function ProfilesTab({ user, manageable }: { user: AdminUser; manageable:
+               watching={watching.has(profile.id)}
+               changedHere={changedHere.has(profile.id)}
+               manage={manage}
++              onPicture={() => setPicture({ userId: user.id, profile })}
+               onEdit={() => setEditing({ mode: "edit", id: profile.id })}
+               onSetPin={() => setPinTarget(profile)}
+               onRemovePin={() => setRemovePinTarget(profile)}
+@@ -168,6 +176,13 @@ export function ProfilesTab({ user, manageable }: { user: AdminUser; manageable:
+ 
+       {manage ? (
+         <>
++          {picture && picture.userId === user.id && (
++            <PictureDialog
++              userId={user.id}
++              profile={picture.profile}
++              close={() => setPicture(null)}
++            />
++          )}
+           <ProfileEditor
+             user={user}
+             editing={editing}
+@@ -197,6 +212,7 @@ function ProfileRow({
+   watching,
+   changedHere,
+   manage,
++  onPicture,
+   onEdit,
+   onSetPin,
+   onRemovePin,
+@@ -208,6 +224,7 @@ function ProfileRow({
+   /** The administrator changed a field of this profile from the person's app. */
+   changedHere: boolean;
+   manage: boolean;
++  onPicture: () => void;
+   onEdit: () => void;
+   onSetPin: () => void;
+   onRemovePin: () => void;
+@@ -262,6 +279,7 @@ function ProfileRow({
+             </Button>
+           </DropdownMenuTrigger>
+           <DropdownMenuContent align="end" className={cn("min-w-44", TOUCH_TARGETS)}>
++            <DropdownMenuItem onSelect={onPicture}>Change picture</DropdownMenuItem>
+             <DropdownMenuItem onSelect={onEdit}>
+               {t("web.admin.users.detail.profiles.editProfile")}
+             </DropdownMenuItem>
+@@ -567,3 +585,97 @@ function DeleteProfileDialog({
+     />
+   );
+ }
++
++function PictureDialog({
++  userId,
++  profile,
++  close,
++}: {
++  userId: number;
++  profile: AdminUserProfileActivity;
++  close: () => void;
++}) {
++  const t = useT();
++  const server = useProfiles();
++  const categories = useAvatarCategories(server.farmAvatarsSupported);
++  const upload = useAdminPictureUpload(userId);
++  const update = useUpdateAdminUserProfile(userId);
++  const pending = upload.isPending || update.isPending;
++  const [file, setFile] = useState<File | null>(null);
++  const [preset, setPreset] = useState<string | null>();
++  const preview = categories.flatMap((c) => c.presets).find((p) => p.id === preset)?.url;
++  async function submit() {
++    if (pending) return;
++    try {
++      const id = profile.id;
++      if (file) await upload.mutateAsync({ id, file });
++      else if (preset !== undefined)
++        await update.mutateAsync({ id, body: { avatar: preset ? avatarPresetRef(preset) : null } });
++      else return;
++    } catch {
++      return;
++    }
++    toast.success(t("web.common.toast.profiles.avatarUpdated"));
++    close();
++  }
++  return (
++    <Dialog
++      open
++      onOpenChange={(open) => {
++        if (!open && !pending) close();
++      }}
++    >
++      <DialogContent className={cn("max-h-[90dvh] overflow-y-auto sm:max-w-xl", TOUCH_TARGETS)}>
++        <DialogHeader>
++          <DialogTitle>Change picture</DialogTitle>
++          <DialogDescription>{profile.name}</DialogDescription>
++        </DialogHeader>
++        <fieldset disabled={pending} className="min-w-0 space-y-4">
++          {!file && (
++            <div className="flex items-center gap-3">
++              <InitialAvatar
++                name={profile.name}
++                seed={0}
++                src={preset === undefined ? profile.avatar_url : preview}
++              />
++              {profile.avatar_url && preset !== null && (
++                <Button type="button" variant="outline" size="sm" onClick={() => setPreset(null)}>
++                  Remove picture
++                </Button>
++              )}
++            </div>
++          )}
++          <PicturePicker
++            categories={categories}
++            farmAvatarsSupported={server.farmAvatarsSupported}
++            avatarUploadEnabled={server.avatarUploadEnabled}
++            presetID={preset ?? ""}
++            avatarFile={file}
++            setAvatarFile={(f) => {
++              setFile(f);
++              setPreset(undefined);
++            }}
++            selectPreset={(id) => {
++              setFile(null);
++              setPreset(id);
++            }}
++            existingUploadedAvatarURL=""
++            onRemove={() => setPreset(null)}
++          />
++          {file && <p className="text-sm break-all">{file.name}</p>}
++        </fieldset>
++        <DialogFooter>
++          <Button variant="outline" disabled={pending} onClick={close}>
++            {t("common.cancel")}
++          </Button>
++          <Button
++            disabled={pending || (!file && preset === undefined)}
++            onClick={() => void submit()}
++          >
++            Save picture
++          </Button>
++        </DialogFooter>
++      </DialogContent>
++    </Dialog>
++  );
++}

@@ -1,0 +1,76 @@
+diff --git a/web/src/App.tsx b/web/src/App.tsx
+index e14a145a93a2bae81df2f98f363aef35ad2a4f42..7be85a56b38c40111013c1a3750609b05c76f1dc 100644
+--- a/web/src/App.tsx
++++ b/web/src/App.tsx
+@@ -149,6 +149,7 @@ const AdminMaintenance = lazyWithExtraMessages(() => import("@/pages/AdminMainte
+ const AdminBackups = lazyWithExtraMessages(() => import("@/pages/AdminBackups"));
+ const AdminBackupRestore = lazyWithExtraMessages(() => import("@/pages/AdminBackupRestore"));
+ const AdminApiKeys = lazyWithExtraMessages(() => import("@/pages/AdminApiKeys"));
++const AdminJellyfinMatch = lazyWithExtraMessages(() => import("@/pages/AdminJellyfinMatch"));
+ const AdminSubtitles = lazyWithExtraMessages(() => import("@/pages/AdminSubtitles"));
+ const AdminUserDetail = lazyWithExtraMessages(() => import("@/pages/AdminUserDetail"));
+ const AdminTasks = lazyWithExtraMessages(() => import("@/pages/AdminTasks"));
+@@ -671,6 +672,7 @@ function AppRoutes() {
+                   <Route path="policy" element={<AdminPolicyLayout />} />
+                   <Route path="recommendations" element={<AdminRecommendations />} />
+                   <Route path="api-keys" element={<AdminApiKeys />} />
++                  <Route path="jellyfin-match" element={<AdminJellyfinMatch />} />
+                   <Route path="subtitles" element={<AdminSubtitles />} />
+                   <Route path="tasks" element={<AdminTasks />} />
+                   <Route path="tasks/:key" element={<AdminTaskDetail />} />
+diff --git a/web/src/lib/adminNavigation.ts b/web/src/lib/adminNavigation.ts
+index 951e0c95c54d73cd2bba09a8a4afef6d2a9fa62b..49cb1fa263e93bc7684bcdaf10c75f4813d99dae 100644
+--- a/web/src/lib/adminNavigation.ts
++++ b/web/src/lib/adminNavigation.ts
+@@ -12,6 +12,7 @@
+  * label and description.
+  */
+ import {
++  ArrowLeftRight,
+   BarChart3,
+   Blocks,
+   Bot,
+@@ -388,6 +389,35 @@ const PAGES = {
+   },
+ } satisfies Record<string, NavPageDefinition>;
+ 
++/**
++ * The Jellyfin match page. English only and kept out of the shared translation
++ * catalog, so its text is plain strings instead of message ids.
++ */
++const JELLYFIN_MATCH_TOPIC: AdminNavTopic = {
++  id: "jellyfin",
++  label: "Jellyfin",
++  keywords: ["jellyfin"],
++  icon: ArrowLeftRight,
++  items: [
++    {
++      label: "Match series",
++      description: "Make Silo's series matches agree with a Jellyfin server.",
++      keywords: [
++        "jellyfin",
++        "match",
++        "metadata",
++        "mismatched",
++        "identify",
++        "tvdb",
++        "tmdb",
++        "fix series",
++      ],
++      icon: ArrowLeftRight,
++      href: "/admin/jellyfin-match",
++    },
++  ],
++};
++
+ /** A page as a sidebar item; `labelKey` names it differently under a topic. */
+ function navPage(page: NavPageDefinition, labelKey: MessageKey = page.labelKey): AdminNavItem {
+   return {
+@@ -569,6 +599,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
+       navPage(PAGES.downloads, "web.admin.shell.nav.item.preparedFiles"),
+       settingsPage("downloads", SETTINGS),
+     ]),
++    JELLYFIN_MATCH_TOPIC,
+   ]),
+   navSection("configure", "web.admin.shell.nav.section.configure", [
+     navTopic("server", "web.admin.shell.nav.topic.server", Settings2, [

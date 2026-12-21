@@ -1,0 +1,736 @@
+diff --git a/internal/api/handlers/webskin_test.go b/internal/api/handlers/webskin_test.go
+index c544045b3650973f5508fbe45ad847122c376bde..ebcbf73c01149fc23eda913dc7032208d992a82d 100644
+--- a/internal/api/handlers/webskin_test.go
++++ b/internal/api/handlers/webskin_test.go
+@@ -15,3 +15,15 @@ func TestSkinPickerSettingsSave(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestSkinPickerSettingsSaveMediaBar(t *testing.T) {
++	const prefs = `{"look":"Cinematic","height":36,"fade":48,"light":100,"position":35,"seconds":8,"logo":true,"details":true,"overview":false,"rotate":true}`
++	settings := &fakeServerSettingsStore{values: map[string]string{"branding.web_skin": "abyss"}}
++	h := &AdminHandler{SettingsRepo: settings}
++	for _, value := range []string{prefs, ""} {
++		result, err := h.UpdateAdminSettings(t.Context(), map[string]string{"branding.media_bar": value}, nil)
++		if err != nil || result.RestartRequired || settings.values["branding.media_bar"] != value || settings.values["branding.web_skin"] != "abyss" {
++			t.Fatal(err, value)
++		}
++	}
++}
+diff --git a/internal/apiv2/branding.go b/internal/apiv2/branding.go
+index 25b90d15c2e8b2b299865b6c04121a29f040aec0..3b48d790246f1937ae6ce3478921656c1780d625 100644
+--- a/internal/apiv2/branding.go
++++ b/internal/apiv2/branding.go
+@@ -22,6 +22,7 @@ type BrandingService interface {
+ 	AssetData(ctx context.Context, kind branding.AssetKind, ref string) ([]byte, error)
+ }
+ type BrandingConfiguration struct {
++	MediaBar         string `json:"media_bar,omitempty"`
+ 	WebSkin          string `json:"web_skin,omitempty"`
+ 	ServerName       string `json:"server_name"`
+ 	LoginSubtitle    string `json:"login_subtitle"`
+@@ -70,7 +71,7 @@ func registerBranding(reg *Registry) {
+ 			snap = reg.deps.Branding.Load(ctx)
+ 			storage = reg.deps.Branding.HasStorage()
+ 		}
+-		return &BrandingOutput{Body: BrandingConfiguration{ServerName: snap.ServerName, LoginSubtitle: snap.LoginSubtitle, AccentColor: snap.AccentColor, WebSkin: snap.WebSkin, WordmarkURL: brandingAssetURL(snap, branding.KindWordmark), MarkURL: brandingAssetURL(snap, branding.KindMark), FaviconURL: brandingAssetURL(snap, branding.KindFavicon), LoginBgURL: brandingAssetURL(snap, branding.KindLoginBg), StorageAvailable: storage}}, nil
++		return &BrandingOutput{Body: BrandingConfiguration{ServerName: snap.ServerName, LoginSubtitle: snap.LoginSubtitle, AccentColor: snap.AccentColor, WebSkin: snap.WebSkin, MediaBar: snap.MediaBar, WordmarkURL: brandingAssetURL(snap, branding.KindWordmark), MarkURL: brandingAssetURL(snap, branding.KindMark), FaviconURL: brandingAssetURL(snap, branding.KindFavicon), LoginBgURL: brandingAssetURL(snap, branding.KindLoginBg), StorageAvailable: storage}}, nil
+ 	})
+ 	for _, method := range []string{http.MethodGet, http.MethodHead} {
+ 		id := "getBrandingAsset"
+diff --git a/internal/backup/restore_settings.go b/internal/backup/restore_settings.go
+index dade52fbbb62df622f6374c76d311c10850fd249..4ff1875bb1154542b74bdbca6a81c613c0c89de5 100644
+--- a/internal/backup/restore_settings.go
++++ b/internal/backup/restore_settings.go
+@@ -99,6 +99,7 @@ var settingRulesByPage = []struct {
+ 		"theme.catalog_url":      SettingExternalService,
+ 		"branding.accent_color":  SettingPortable,
+ 		"branding.default_theme": SettingPortable,
++		branding.KeyMediaBar:     SettingPortable,
+ 		branding.KeyWebSkin:      SettingPortable,
+ 		"overlays.":              SettingPortable,
+ 		"defaults.":              SettingPortable,
+diff --git a/internal/branding/branding.go b/internal/branding/branding.go
+index 1b09e574b1f4f4dde36abe7746a630922ee454ca..141270b9e9f7f4e84b6d8a7b2ed4a0b6f599a73a 100644
+--- a/internal/branding/branding.go
++++ b/internal/branding/branding.go
+@@ -40,6 +40,7 @@ const (
+ 	KeyServerName    = "branding.server_name"
+ 	KeyLoginSubtitle = "branding.login_subtitle"
+ 	KeyAccentColor   = "branding.accent_color"
++	KeyMediaBar      = "branding.media_bar"
+ 	KeyWebSkin       = "branding.web_skin"
+ 	// KeyDefaultTheme is the retired admin default theme. The web client has
+ 	// one theme and ignores it; only the frozen /api/v1 branding response still
+diff --git a/internal/branding/render.go b/internal/branding/render.go
+index 04d2149d86d414960022f89d1c47bf201f1839e1..0e10f41df732509645aabae1993e592e4a36be23 100644
+--- a/internal/branding/render.go
++++ b/internal/branding/render.go
+@@ -10,6 +10,7 @@ import (
+ // the input to HTML templating, manifest generation, and the public API
+ // response.
+ type Snapshot struct {
++	MediaBar      string
+ 	WebSkin       string
+ 	ServerName    string
+ 	LoginSubtitle string
+diff --git a/internal/branding/service.go b/internal/branding/service.go
+index 24ac3a92dd1ae8960c439662bee1c3ea0cdaeaeb..57a76f37fc201d02998557f9bb2bbb565501ec37 100644
+--- a/internal/branding/service.go
++++ b/internal/branding/service.go
+@@ -86,6 +86,7 @@ func (s *Service) Load(ctx context.Context) Snapshot {
+ 		ServerName:    firstNonEmpty(get(KeyServerName), DefaultServerName),
+ 		LoginSubtitle: firstNonEmpty(get(KeyLoginSubtitle), DefaultLoginSubtitle),
+ 		AccentColor:   get(KeyAccentColor),
++		MediaBar:      mediaBarDefaults(get(KeyMediaBar)),
+ 		DefaultTheme:  get(KeyDefaultTheme),
+ 		assets:        make(map[AssetKind]string, len(assetSpecs)),
+ 	}
+@@ -113,7 +114,7 @@ func (s *Service) ServerName(ctx context.Context) (string, error) {
+ 
+ // readSettings returns every branding setting that has a value.
+ func (s *Service) readSettings(ctx context.Context) map[string]string {
+-	keys := []string{KeyServerName, KeyLoginSubtitle, KeyAccentColor, KeyWebSkin, KeyDefaultTheme}
++	keys := []string{KeyServerName, KeyLoginSubtitle, KeyAccentColor, KeyWebSkin, KeyMediaBar, KeyDefaultTheme}
+ 	for _, spec := range assetSpecs {
+ 		keys = append(keys, spec.settingKey)
+ 	}
+diff --git a/internal/branding/webskin_test.go b/internal/branding/webskin_test.go
+index eec1ab39ff3ffa985978b02a0639401e2d90fb0e..509b271436030e1b38f3c0ba3d7ee46d2dd4bf04 100644
+--- a/internal/branding/webskin_test.go
++++ b/internal/branding/webskin_test.go
+@@ -25,3 +25,18 @@ func TestWebSkinRoundtrip(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestWebSkinRoundtripMediaBar(t *testing.T) {
++	const valid = `{"look":"Cinematic","height":36,"fade":48,"light":100,"position":35,"seconds":8,"logo":true,"details":true,"overview":false,"rotate":false}`
++	settings := skinSettings{KeyMediaBar: valid, KeyWebSkin: "abyss"}
++	svc := NewService(settings, nil)
++	if got := svc.Load(t.Context()); got.MediaBar != valid || got.WebSkin != "abyss" {
++		t.Fatal(got.MediaBar)
++	}
++	for _, bad := range []string{"", "{}", "<script>", strings.Replace(valid, "36", "96", 1)} {
++		settings[KeyMediaBar] = bad
++		if svc.Load(t.Context()).MediaBar != "" {
++			t.Fatal(bad)
++		}
++	}
++}
+diff --git a/web/src/components/HeroBanner.tsx b/web/src/components/HeroBanner.tsx
+index 6765e3d5b456acf6581d24f1f5e9dd6a7b0a120e..25da7d63966d70adf40dbf260618747cdd4ee6eb 100644
+--- a/web/src/components/HeroBanner.tsx
++++ b/web/src/components/HeroBanner.tsx
+@@ -1,3 +1,4 @@
++import { useCatalogItemDetail } from "@/hooks/queries/catalogRead";
+ import {
+   lazy,
+   memo,
+@@ -8,6 +9,7 @@ import {
+   useMemo,
+   useRef,
+   type MouseEvent,
++  type CSSProperties,
+ } from "react";
+ import { Link } from "react-router";
+ import { Info, ChevronLeft, ChevronRight, Play, Pause, BookOpen } from "lucide-react";
+@@ -55,7 +57,38 @@ function releaseHold(holds: Holds, reason: HoldReason, focusInside: boolean): Ho
+   return next.hover === holds.hover && next.focus === holds.focus ? holds : next;
+ }
+ 
++import { Heart, Star } from "lucide-react";
++import { useToggleFavorite } from "@/hooks/queries/favorites";
++import { MediaBarSettings, useMediaBarOptions } from "./MediaBarSettings";
++import "./mediaBar.css";
++
++function MediaBarFavorite({ item, refresh }: { item: SectionItem; refresh?: () => void }) {
++  const mutation = useToggleFavorite(item.content_id);
++  const [saved, setSaved] = useState<boolean>();
++  const active = saved ?? !!item.user_state?.is_favorite;
++  const t = useT();
++  return (
++    <button
++      type="button"
++      disabled={mutation.isPending}
++      aria-label={t(active ? "web.item.menu.removeFromFavorites" : "web.item.menu.addToFavorites")}
++      aria-pressed={active}
++      onClick={() =>
++        mutation.mutate(active, {
++          onSuccess: () => {
++            setSaved(!active);
++            refresh?.();
++          },
++        })
++      }
++    >
++      <Heart fill={active ? "currentColor" : "none"} />
++    </button>
++  );
++}
++
+ interface HeroBannerProps {
++  mediaBar?: boolean;
+   items: SectionItem[];
+   maxSlides?: number;
+   /**
+@@ -168,6 +201,7 @@ function heroPlayLabel(
+ export default function HeroBanner({
+   items,
+   maxSlides = 10,
++  mediaBar = false,
+   heightClassName = HERO_BANNER_SIZE,
+   bleed = false,
+   reserveHeaderSpace = false,
+@@ -180,6 +214,8 @@ export default function HeroBanner({
+   const spoilerPrefs = useEpisodeSpoilerPrefs();
+   // Logos that failed to load; their slides fall back to the text title.
+   const [failedLogos, setFailedLogos] = useState<ReadonlySet<string>>(() => new Set());
++  const bar = useMediaBarOptions(mediaBar);
++  const opts = bar.options;
+   const slides = useMemo(() => items.slice(0, maxSlides), [items, maxSlides]);
+   const pendingSlideIds = useMemo(
+     () =>
+@@ -225,11 +261,11 @@ export default function HeroBanner({
+   const [holds, setHolds] = useState<Holds>({ hover: false, focus: false });
+   const held = holds.hover || holds.focus;
+   const [choice, setChoice] = useState<"play" | "pause" | null>(null);
+-  const wantsPlay = choice === "play" || (choice === null && !reduceMotion);
++  const wantsPlay = choice === "play" || (choice === null && !reduceMotion && opts.rotate);
+   // Whether the user and the holds let the slideshow run.
+   const autoplaying = wantsPlay && !held;
+   // What actually happens: drives the timer and the progress rail.
+-  const advancing = autoplaying && shown;
++  const advancing = autoplaying && shown && !bar.open;
+   // Each time the slideshow starts running again, playCycle bumps so the rail
+   // animation restarts at scaleX(0) in sync with the fresh 8s interval the
+   // effect below starts.
+@@ -296,9 +332,9 @@ export default function HeroBanner({
+   // with the progress rail that restarts on slide change.
+   useEffect(() => {
+     if (slides.length <= 1 || !advancing) return;
+-    const timer = setInterval(next, 8000);
++    const timer = setInterval(next, opts.seconds * 1000);
+     return () => clearInterval(timer);
+-  }, [next, slides.length, advancing, activeIndex]);
++  }, [next, slides.length, advancing, activeIndex, opts.seconds]);
+ 
+   useEffect(() => {
+     const section = sectionRef.current;
+@@ -310,7 +346,26 @@ export default function HeroBanner({
+     return () => observer.disconnect();
+   }, [slides.length]);
+ 
+-  const current = slides[activeIndex] ?? slides[0];
++  const card = slides[activeIndex] ?? slides[0];
++  const { data: detail } = useCatalogItemDetail(
++    mediaBar && (card?.type === "movie" || card?.type === "series") ? card.content_id : undefined,
++    libraryId,
++  );
++  const current =
++    detail && card
++      ? {
++          ...card,
++          logo_url: detail.logo_url || card.logo_url,
++          overview: detail.overview || card.overview,
++          genres: detail.genres ?? card.genres,
++          play_content_id: detail.play_content_id || card.play_content_id,
++          user_state: detail.user_state ?? card.user_state,
++          content_rating: detail.content_rating || card.content_rating,
++          rating_imdb: detail.rating_imdb ?? card.rating_imdb,
++          rating_tmdb: detail.rating_tmdb ?? card.rating_tmdb,
++        }
++      : card;
++
+   useAmbientColor(current?.backdrop_thumbhash);
+   // A slide's logo, unless it already failed to load. An episode's logo_url
+   // is its series' logo, so an episode keeps its own title in text, as its
+@@ -351,6 +406,8 @@ export default function HeroBanner({
+   ) : null;
+ 
+   const metadata = formatHeroMetadata(current);
++  const classic = mediaBar && (current.type === "series" || current.type === "movie");
++  const score = current.rating_imdb ?? current.rating_tmdb;
+ 
+   const slideCount = slides.length;
+   const padded = (n: number) => numberText(String(n).padStart(2, "0"));
+@@ -360,8 +417,9 @@ export default function HeroBanner({
+       : null;
+   const playLabel = heroPlayLabel(t, current, activeAudiobookPlaying);
+   const playHref = buildMediaPlayHref({
+-    contentId: current.content_id,
+-    type: current.type,
++    contentId: (classic && current.play_content_id) || current.content_id,
++    type:
++      classic && current.play_content_id && current.type === "series" ? "episode" : current.type,
+     libraryId,
+   });
+ 
+@@ -390,6 +448,18 @@ export default function HeroBanner({
+   return (
+     <section
+       ref={sectionRef}
++      data-media-bar={classic ? opts.look : undefined}
++      style={
++        classic
++          ? ({
++              "--bar-height": opts.height + "vw",
++              "--bar-scale": opts.height,
++              "--bar-position": opts.position + "%",
++              "--bar-light": opts.light / 100,
++              "--bar-fade": opts.fade + "%",
++            } as CSSProperties)
++          : undefined
++      }
+       className={cn(
+         "home-hero relative flex w-full flex-col overflow-hidden",
+         heightClassName,
+@@ -435,7 +505,11 @@ export default function HeroBanner({
+       {slides.map((slide, i) => (
+         <HeroBackdropSlide
+           key={slide.content_id ?? i}
+-          slide={slide}
++          slide={
++            i === activeIndex && detail?.backdrop_url
++              ? { ...slide, backdrop_url: detail.backdrop_url }
++              : slide
++          }
+           hideImage={
+             spoilerPrefs.hideImages &&
+             slide.type === "episode" &&
+@@ -460,6 +534,7 @@ export default function HeroBanner({
+       {/* Content */}
+       <div
+         className={cn(
++          classic && "mb-copy",
+           "relative z-10 flex flex-1 items-end px-4 pb-10 sm:px-6 sm:pb-12 lg:px-10 lg:pb-16 xl:px-12",
+           // A tall title block grows the hero rather than overflowing it;
+           // the top padding keeps the title off the top edge (and, below
+@@ -471,20 +546,25 @@ export default function HeroBanner({
+       >
+         <div className="w-full max-w-[1380px]">
+           <div className="max-w-3xl">
+-            {titleLogoUrl || holdTitle ? (
++            {(!classic || opts.logo) &&
++            (titleLogoUrl || (classic && usableLogo(current)) || holdTitle) ? (
+               // A fixed box, so the details below do not move while the logo loads.
+               <div
+                 key={current.content_id}
+                 className="mb-5 h-20 w-full max-w-[420px] sm:h-24 lg:h-28 lg:max-w-[480px]"
+               >
+                 <h1 className="sr-only">{current.title}</h1>
+-                {titleLogoUrl && (
++                {(titleLogoUrl || (classic && usableLogo(current))) && (
+                   <img
+-                    src={titleLogoUrl}
++                    src={titleLogoUrl || usableLogo(current)}
+                     alt=""
+                     decoding="async"
+                     className="h-full w-full object-contain object-left rtl:object-right"
+-                    onError={() => setFailedLogos((failed) => new Set(failed).add(titleLogoUrl))}
++                    onError={() =>
++                      setFailedLogos((failed) =>
++                        new Set(failed).add(titleLogoUrl || current.logo_url),
++                      )
++                    }
+                   />
+                 )}
+               </div>
+@@ -498,33 +578,69 @@ export default function HeroBanner({
+                 {current.title}
+               </h1>
+             )}
+-            {metadata.length > 0 && (
+-              <div className="hero-meta-track mb-5 text-white/85">
+-                {metadata.map((entry) =>
+-                  entry.rating ? (
+-                    <RatingEntry key={entry.key} rating={entry.rating} size="sm" />
+-                  ) : (
+-                    <span key={entry.key}>{entry.label}</span>
+-                  ),
++            {classic
++              ? opts.details && (
++                  <>
++                    <div className="mb-spec">
++                      {score != null && score > 0 && (
++                        <span>
++                          <Star size={15} fill="#ffb51b" color="#ffb51b" />
++                          {score.toFixed(1)}
++                        </span>
++                      )}
++                      {current.year > 0 && <span>{current.year}</span>}
++                      {current.content_rating && (
++                        <span>
++                          <b>{current.content_rating}</b>
++                        </span>
++                      )}
++                      {metadata
++                        .filter((m) => m.key === "runtime" && current.type === "movie")
++                        .map((m) => (
++                          <span key={m.key}>{m.label}</span>
++                        ))}
++                      {current.type === "series" && !!detail?.season_count && (
++                        <span>
++                          {detail.season_count} {detail.season_count === 1 ? "Season" : "Seasons"}
++                        </span>
++                      )}
++                    </div>
++                    <div className="mb-genres">{current.genres?.slice(0, 3).join(", ")}</div>
++                  </>
++                )
++              : metadata.length > 0 && (
++                  <div className="hero-meta-track mb-5 text-white/85">
++                    {metadata.map((entry) =>
++                      entry.rating ? (
++                        <RatingEntry key={entry.key} rating={entry.rating} size="sm" />
++                      ) : (
++                        <span key={entry.key}>{entry.label}</span>
++                      ),
++                    )}
++                  </div>
+                 )}
+-              </div>
+-            )}
+             {/* The plain overview stands in while the chunk loads, and for good
+               if it fails to load. */}
+-            <LocalErrorBoundary fallback={overviewFallback}>
+-              <Suspense fallback={overviewFallback}>
+-                <HeroOverview
+-                  item={overviewShown ? current : undefined}
+-                  pendingContentIds={pendingSlideIds}
+-                  onRefreshItems={onRefreshItems}
+-                />
+-              </Suspense>
+-            </LocalErrorBoundary>
+-            <div className="flex flex-wrap items-center gap-3">
++            {(!classic || opts.overview) && (
++              <LocalErrorBoundary fallback={overviewFallback}>
++                <Suspense fallback={overviewFallback}>
++                  <HeroOverview
++                    item={overviewShown ? current : undefined}
++                    pendingContentIds={pendingSlideIds}
++                    onRefreshItems={onRefreshItems}
++                  />
++                </Suspense>
++              </LocalErrorBoundary>
++            )}
++            <div className={cn("flex flex-wrap items-center gap-3", classic && "mb-actions")}>
+               <Link
+                 to={playHref}
+                 onClick={handlePlayClick}
+-                className="pill pill-primary transition-colors duration-(--duration-fast)"
++                className={
++                  classic
++                    ? "mb-play"
++                    : "pill pill-primary transition-colors duration-(--duration-fast)"
++                }
+               >
+                 {current.type === "ebook" ? (
+                   <BookOpen className="h-4 w-4" />
+@@ -538,16 +654,30 @@ export default function HeroBanner({
+               <ViewTransitionLink
+                 to={buildItemHref({ contentId: current.content_id, libraryId })}
+                 itemType={current.type}
+-                className="pill pill-glass transition-colors duration-(--duration-fast)"
++                className={
++                  classic
++                    ? "mb-info"
++                    : "pill pill-glass transition-colors duration-(--duration-fast)"
++                }
+               >
+                 <Info className="h-4 w-4" />
+-                {t("web.home.hero.moreInfo")}
++                <span className={classic ? "sr-only" : undefined}>
++                  {t("web.home.hero.moreInfo")}
++                </span>
+               </ViewTransitionLink>
++              {classic && current.user_state && (
++                <MediaBarFavorite
++                  key={current.content_id}
++                  item={current}
++                  refresh={onRefreshItems}
++                />
++              )}
+             </div>
+           </div>
+         </div>
+       </div>
+ 
++      {classic && <MediaBarSettings bar={bar} onRotationChange={() => setChoice(null)} />}
+       {/* Live region for screen readers */}
+       <div aria-live="polite" className="sr-only">
+         {slides[activeIndex]?.title}
+@@ -559,71 +689,105 @@ export default function HeroBanner({
+           `reserveHeaderSpace` leaves room for the marquee header); on sm+
+           in the bottom corner, inside the bottom padding. One set of
+           buttons serves every width, so focus survives a resize. */}
+-      {slides.length > 1 && (
+-        <div
+-          className={cn(
+-            "absolute end-4 z-20 flex items-center gap-3 sm:end-6 sm:top-auto sm:bottom-2 lg:end-10 lg:bottom-6 xl:end-12",
+-            reserveHeaderSpace ? "top-24" : "top-4",
+-          )}
+-        >
+-          <div className="hero-slide-counter hidden sm:inline-flex" aria-hidden="true">
+-            <span className="num">{padded(activeIndex + 1)}</span>
+-            <span className="sep" />
+-            <span>{padded(slideCount)}</span>
++      {classic && slideCount > 1 ? (
++        <div className="mb-nav">
++          <div>
++            <button type="button" aria-label={t("web.home.hero.previousSlide")} onClick={prev}>
++              <ChevronLeft />
++            </button>
++            <button type="button" aria-label={t("web.home.hero.nextSlide")} onClick={next}>
++              <ChevronRight />
++            </button>
+           </div>
++          <div>
++            {slides.map((slide, i) => (
++              <button
++                key={i}
++                type="button"
++                aria-label={slide.title}
++                aria-current={activeIndex === i}
++                onClick={() => setActiveIndex(i)}
++              />
++            ))}
++          </div>
++          <button
++            className="mb-pause"
++            type="button"
++            onClick={togglePause}
++            aria-label={t(
++              wantsPlay ? "web.home.hero.pauseSlideshow" : "web.home.hero.playSlideshow",
++            )}
++          >
++            {wantsPlay ? <Pause /> : <Play />}
++          </button>
++        </div>
++      ) : (
++        slides.length > 1 && (
+           <div
+-            className="hero-progress-rail hidden w-20 sm:block md:w-36"
+-            data-paused={advancing ? "false" : "true"}
+-            aria-hidden="true"
++            className={cn(
++              "absolute end-4 z-20 flex items-center gap-3 sm:end-6 sm:top-auto sm:bottom-2 lg:end-10 lg:bottom-6 xl:end-12",
++              reserveHeaderSpace ? "top-24" : "top-4",
++            )}
+           >
+-            {/* The key restarts the animation in lockstep with the
++            <div className="hero-slide-counter hidden sm:inline-flex" aria-hidden="true">
++              <span className="num">{padded(activeIndex + 1)}</span>
++              <span className="sep" />
++              <span>{padded(slideCount)}</span>
++            </div>
++            <div
++              className="hero-progress-rail hidden w-20 sm:block md:w-36"
++              data-paused={advancing ? "false" : "true"}
++              aria-hidden="true"
++            >
++              {/* The key restarts the animation in lockstep with the
+                   setInterval timer: on slide change, and whenever the timer
+                   starts a fresh 8s cycle (unpause, the hero shown again, or
+                   the slide count changing, which the timer effect depends
+                   on). Stopping mid-cycle freezes the bar via
+                   `animation-play-state: paused` without remounting. */}
+-            <span key={`${activeIndex}-${playCycle}-${slideCount}`} />
+-          </div>
+-          {/* On phones the counter rides in the pill, which backs it over
++              <span key={`${activeIndex}-${playCycle}-${slideCount}`} />
++            </div>
++            {/* On phones the counter rides in the pill, which backs it over
+                 bright artwork. */}
+-          <div className="flex items-center rounded-full border border-white/10 bg-black/60 backdrop-blur-md">
+-            <div
+-              className="hero-slide-counter ps-3.5 pe-1 text-white/85 sm:hidden"
+-              aria-hidden="true"
+-            >
+-              <span className="num">{padded(activeIndex + 1)}</span>
+-              {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- a separator glyph, not text */}
+-              <span>/</span>
+-              <span>{padded(slideCount)}</span>
++            <div className="flex items-center rounded-full border border-white/10 bg-black/60 backdrop-blur-md">
++              <div
++                className="hero-slide-counter ps-3.5 pe-1 text-white/85 sm:hidden"
++                aria-hidden="true"
++              >
++                <span className="num">{padded(activeIndex + 1)}</span>
++                {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- a separator glyph, not text */}
++                <span>/</span>
++                <span>{padded(slideCount)}</span>
++              </div>
++              <button
++                type="button"
++                onClick={prev}
++                aria-label={t("web.home.hero.previousSlide")}
++                className={slideButtonClass}
++              >
++                <ChevronLeft className="size-4" />
++              </button>
++              <button
++                type="button"
++                onClick={togglePause}
++                aria-label={
++                  wantsPlay ? t("web.home.hero.pauseSlideshow") : t("web.home.hero.playSlideshow")
++                }
++                className={slideButtonClass}
++              >
++                {wantsPlay ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
++              </button>
++              <button
++                type="button"
++                onClick={next}
++                aria-label={t("web.home.hero.nextSlide")}
++                className={slideButtonClass}
++              >
++                <ChevronRight className="size-4" />
++              </button>
+             </div>
+-            <button
+-              type="button"
+-              onClick={prev}
+-              aria-label={t("web.home.hero.previousSlide")}
+-              className={slideButtonClass}
+-            >
+-              <ChevronLeft className="size-4" />
+-            </button>
+-            <button
+-              type="button"
+-              onClick={togglePause}
+-              aria-label={
+-                wantsPlay ? t("web.home.hero.pauseSlideshow") : t("web.home.hero.playSlideshow")
+-              }
+-              className={slideButtonClass}
+-            >
+-              {wantsPlay ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+-            </button>
+-            <button
+-              type="button"
+-              onClick={next}
+-              aria-label={t("web.home.hero.nextSlide")}
+-              className={slideButtonClass}
+-            >
+-              <ChevronRight className="size-4" />
+-            </button>
+           </div>
+-        </div>
++        )
+       )}
+     </section>
+   );
+diff --git a/web/src/contexts/BrandingProvider.tsx b/web/src/contexts/BrandingProvider.tsx
+index 9e64d2674ffe0dd9676b4bd5f042be587700c039..664d8d201a37649c42e423cd6cd797a14e306979 100644
+--- a/web/src/contexts/BrandingProvider.tsx
++++ b/web/src/contexts/BrandingProvider.tsx
+@@ -20,6 +20,7 @@ const SERVER_DEFAULT_LOGIN_SUBTITLE = "Sign in with an existing account.";
+ /** Raw shape of GET /theme/branding. All fields optional / additive. */
+ interface BrandingApiResponse {
+   web_skin?: string;
++  media_bar?: string;
+   server_name?: string;
+   login_subtitle?: string;
+   accent_color?: string;
+@@ -31,6 +32,7 @@ interface BrandingApiResponse {
+ }
+ 
+ export interface BrandingContextValue {
++  mediaBar?: string;
+   serverName: string;
+   /** The subtitle an administrator set; empty when unset. `useServerBranding` supplies the translated default. */
+   loginSubtitle: string;
+@@ -65,6 +67,7 @@ export const BrandingContext = createContext<BrandingContextValue>(DEFAULT_BRAND
+ 
+ function mapResponse(data: BrandingApiResponse | undefined): BrandingContextValue {
+   return {
++    mediaBar: data?.media_bar,
+     serverName: data?.server_name || DEFAULT_SERVER_NAME,
+     loginSubtitle:
+       data?.login_subtitle === SERVER_DEFAULT_LOGIN_SUBTITLE ? "" : data?.login_subtitle || "",
+diff --git a/web/src/pages/Home.tsx b/web/src/pages/Home.tsx
+index 16104eef5720194736169fda4d614d1af12edc53..b78ff6fd07ec91536a0921a48b1462205433b557 100644
+--- a/web/src/pages/Home.tsx
++++ b/web/src/pages/Home.tsx
+@@ -337,7 +337,28 @@ export default function Home() {
+       return next;
+     });
+   };
+-  const heroSlot = renderHeroSlot(viewModel.hero, retrySection, refreshSection, sectionTitle, t);
++
++  const sources = viewModel.rows
++    .filter((row) => row.layout.section_type === "recently_added" && row.section)
++    .map((row) =>
++      row.section!.items.filter(
++        (item) => (item.type === "movie" || item.type === "series") && item.backdrop_url,
++      ),
++    );
++  const picks = new Map<string, ResolvedSection["items"][number]>();
++  for (let i = 0; i < Math.max(0, ...sources.map((row) => row.length)) && picks.size < 5; i++) {
++    for (const row of sources) {
++      const item = row[i];
++      if (item) picks.set(item.content_id, item);
++    }
++  }
++  const heroSlot =
++    viewModel.hero && viewModel.hero.state !== "empty" ? (
++      renderHeroSlot(viewModel.hero, retrySection, refreshSection, sectionTitle, t)
++    ) : picks.size ? (
++      <HeroBanner mediaBar items={Array.from(picks.values())} maxSlides={5} />
++    ) : null;
++
+   const hasHeroSlot = heroSlot !== null;
+   const rowPlaceholderHeight = carouselIntrinsicHeight(cardPresentation.poster_size);
+   // Rows count toward the eager budget by layout position: a loading or
+@@ -617,9 +638,10 @@ function renderHeroSlot(
+   if (hero.state === "ready" && hero.section) {
+     return (
+       <HeroBanner
++        mediaBar
+         items={hero.section.items}
+         libraryId={hero.section.library_id}
+-        maxSlides={hero.layout.item_limit}
++        maxSlides={Math.min(hero.layout.item_limit || 5, 5)}
+         onRefreshItems={() => refreshSection(hero.layout.id)}
+       />
+     );
+diff --git a/web/src/pages/admin-settings/AppearanceSettings.tsx b/web/src/pages/admin-settings/AppearanceSettings.tsx
+index 7b176cc3241e73b7b8b90149cde04124db5f5512..0ba22c1b09ec6c7b72e73db08f2c449558f2b9bb 100644
+--- a/web/src/pages/admin-settings/AppearanceSettings.tsx
++++ b/web/src/pages/admin-settings/AppearanceSettings.tsx
+@@ -1,3 +1,4 @@
++import { MediaBarDefaults } from "@/components/MediaBarSettings";
+ import { useMemo, useState } from "react";
+ import { AlertTriangle, Check, ImageIcon, RotateCcw } from "lucide-react";
+ 
+@@ -68,6 +69,7 @@ const ACCENT_PRESETS = [
+   "#64748b",
+ ];
+ 
++const MEDIA_BAR_KEY = "branding.media_bar";
+ const SKIN_KEY = "branding.web_skin";
+ const ACCENT_KEY = "branding.accent_color";
+ const OVERLAYS_ENABLED_KEY = "overlays.enabled";
+@@ -90,7 +92,7 @@ const TITLE_ART = SETTING_DEFINITIONS[SETTING_KEYS.UI_TITLE_ART];
+  */
+ const OVERLAY_KEYS = [OVERLAYS_ENABLED_KEY, OVERLAY_DEFAULTS_KEY];
+ const TITLE_ART_KEYS = [TITLE_ART_DEFAULT_KEY];
+-const KEYS = [SKIN_KEY, ACCENT_KEY, ...OVERLAY_KEYS, ...TITLE_ART_KEYS];
++const KEYS = [SKIN_KEY, MEDIA_BAR_KEY, ACCENT_KEY, ...OVERLAY_KEYS, ...TITLE_ART_KEYS];
+ 
+ /**
+  * Silo's built-in overlay configuration, derived from the registry's own
+@@ -253,6 +255,12 @@ export default function AppearanceSettings() {
+             </p>
+           </fieldset>
+         </FieldGroup>
++        <FieldGroup label="Media bar defaults">
++          <MediaBarDefaults
++            value={form.getValue(MEDIA_BAR_KEY)}
++            onChange={(value) => form.setValue(MEDIA_BAR_KEY, value)}
++          />
++        </FieldGroup>
+         <FieldGroup label={t("web.admin.settings.appearance.logos.group")}>
+           {!assetStorageAvailable && (
+             <div className="mt-3 flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">

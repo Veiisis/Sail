@@ -1,0 +1,134 @@
+{
+  "upstream": "06d028e8dfd2412ddc17ac2557e14c5d78919309",
+  "build": 3569,
+  "tree": "1fe72d032dfa146cdfe97b4fc35e422c49d912c1",
+  "sha256": "de7b842fb0b4403ce8993704df9f15f3520ef4c450284d7201f13d995eb63ca5",
+  "projects": [
+    {
+      "id": "appearance-core",
+      "depends": [],
+      "patch": true,
+      "add": [
+        "internal/api/handlers/webskin_test.go",
+        "internal/branding/webskin_test.go"
+      ]
+    },
+    {
+      "id": "skins/abyss",
+      "depends": [
+        "appearance-core"
+      ],
+      "patch": true,
+      "add": [
+        "web/src/styles/abyss.css"
+      ]
+    },
+    {
+      "id": "media-bar",
+      "depends": [
+        "appearance-core",
+        "skins/abyss"
+      ],
+      "patch": true,
+      "add": [
+        "internal/branding/media_bar.go",
+        "web/src/components/MediaBarPreferences.test.tsx",
+        "web/src/components/MediaBarSettings.tsx",
+        "web/src/components/mediaBar.css"
+      ]
+    },
+    {
+      "id": "optional-email",
+      "depends": [],
+      "patch": true,
+      "add": []
+    },
+    {
+      "id": "profile-pictures",
+      "depends": [],
+      "patch": true,
+      "add": []
+    },
+    {
+      "id": "skins/sinclair",
+      "depends": [
+        "media-bar"
+      ],
+      "patch": true,
+      "add": [
+        "web/src/skins.ts",
+        "web/src/styles/Audience_Participation.png",
+        "web/src/styles/Rabbit_Hex.png",
+        "web/src/styles/Spectral_Assistant.png",
+        "web/src/styles/Vexing_Bolt.png",
+        "web/src/styles/sinclair.css"
+      ]
+    },
+    {
+      "id": "account-appearance",
+      "depends": [
+        "skins/sinclair"
+      ],
+      "patch": true,
+      "add": [
+        "internal/api/handlers/account_appearance_test.go",
+        "web/src/hooks/useAppearance.ts",
+        "web/src/pages/admin-settings/AccountDirectory.tsx"
+      ]
+    },
+    {
+      "id": "jellyfin-match",
+      "depends": [],
+      "patch": true,
+      "add": [
+        "web/src/lib/adminJellyfinMatch.test-support.ts",
+        "web/src/lib/adminJellyfinMatch.test.ts",
+        "web/src/lib/adminJellyfinMatch.ts",
+        "web/src/pages/AdminJellyfinMatch.test.tsx",
+        "web/src/pages/AdminJellyfinMatch.tsx"
+      ]
+    }
+  ],
+  "files": {
+    "contracts/settings/v1/manifest.json": "2b7487d24eeeb161c21911ba3e42dde22607ce5a8736130d9fb4cbca37dde6c6",
+    "internal/api/handlers/account_appearance_test.go": "31d4157c783b6f32254aed3b930394b906b88c76cc784d34ea4d50bbe67bf1f9",
+    "internal/api/handlers/admin_users_service.go": "a8302bc244e6d0266bd3996efc7cf6361133cd15f8d7ceac2c128416d17fa746",
+    "internal/api/handlers/webskin_test.go": "aa45112e3b4d374876dbb6e7ab626f2c22d6c9e92d5cbd45959331b5fb41ec29",
+    "internal/apiv2/admin_accounts.go": "b53ed441173294bd4932d7e5ef90bd1123e961a904255eedd0625c95d76b6b0c",
+    "internal/apiv2/admin_accounts_test.go": "dae3d76c710dc6ca3b95c19233b0f4f3c44eb612306d67110fbc3b32351752ce",
+    "internal/apiv2/branding.go": "9b8ad3335e6fee532f205f3f63f209e01adaf65b0b8c178dbf79fd34cc216006",
+    "internal/backup/restore_settings.go": "b60fa906eb6c975fec745472bde2627987ffe0e6c88f01c983cb3c28d8db0d48",
+    "internal/branding/branding.go": "a0a662d55587486c340ad6092443fd598b07ecf4d14f150592c0f278bafb243c",
+    "internal/branding/media_bar.go": "2443bd7c48e99ddb95ff9a2293d35d777eb1d43a36231f173cbe13a9c03bd229",
+    "internal/branding/render.go": "714504a5e00af54691b5d05199bf528f0bd997c7b1d81be335824614f04fb8ce",
+    "internal/branding/service.go": "e6ae7ab88f1c1a7625aac246ba13119b2906829658cf9c603e09bdd9e3ce587f",
+    "internal/branding/webskin_test.go": "54fc44849ce1bb2586d1b4cbc0fffcf92124780adb44839fa35e3a72aa005a92",
+    "internal/settingskeys/keys.go": "dfeed376685c8ae72fd27b1429099578fae270c132a4eb50c07a8ceb2d5ddd77",
+    "web/src/components/HeroBanner.tsx": "90c2a14123b7e0881b5a3211665684db580312b3a79087ede5b5edd7f88c720d",
+    "web/src/components/ImageUploadField.tsx": "8de8864244ffcaf2e85438140f2cb13c28fb5268d82572629f7ffe275e5f36e1",
+    "web/src/components/Layout.tsx": "51a0f7c22286492e8bc8c90239167cd2a19b85c3cb9c9a076ecff1e3f477e076",
+    "web/src/components/MediaBarPreferences.test.tsx": "c9804fdbf0c180c09a54cc3242a6dd1c96b7768e5214e56caf55f7a232cc20c4",
+    "web/src/components/MediaBarSettings.tsx": "d3c440c45ed6ddc8a0d84a8dac181e63a16ac954e2208222359c0531a6239a01",
+    "web/src/components/admin/users/CreateUserForm.test.tsx": "c8f6a5ab14f8f0c63233c905cc38b8b7070e13be48e7fa3a4395aa4cc3b043f2",
+    "web/src/components/admin/users/CreateUserForm.tsx": "07201f2958d5ddd74fa0e58256ef667d276b8bfbe1df5a6eaf6b205c31a5895b",
+    "web/src/components/mediaBar.css": "399d69da95d87038ed6bd33e384ef483d723eed78d5adaf2d927a5630cf9a953",
+    "web/src/components/profiles/ProfileEditorDialog.tsx": "4276fa732439d5ad5716e756b1352616a3baa254a551db08ded067215bc02007",
+    "web/src/contexts/BrandingProvider.tsx": "c4c6e9335b43848f92255b0c6d36a6918db39f09de3ccb183117a150eccf4930",
+    "web/src/hooks/queries/admin/userProfiles.ts": "82743324e43a4cd63c1d76079f06a1093b8314845a0c1e660decad7d673606b7",
+    "web/src/hooks/useAppearance.ts": "623553b3f3174482324e330db20e89d792a2a4f3dcc9b8371575b6c3bca75c77",
+    "web/src/lib/settingsContract.ts": "5acccdcc232b9cd8d84fefb20eef9bccdc5d1ebe28b5ca2361494aec6ab06afb",
+    "web/src/pages/Home.tsx": "b0345cf57b49548af4b8ac14c2a03c05f62de3b57cab3aed4b928d495bb0c4b6",
+    "web/src/pages/admin-settings/AccountDirectory.tsx": "46e8ea807a7cf45432b141a989ed0c9b78ed4d6d3048b33ef793a6a578699b51",
+    "web/src/pages/admin-settings/AppearanceSettings.tsx": "145b94d4eab77e892e4af14d73b033b858423f8e0a2b69e9c21fc18495aed712",
+    "web/src/pages/admin-users/detail/profiles/ProfileSetEditsCard.test.tsx": "db4dc85b6fe03a50ae40dd3ebc7bbe2e928c295880ebcee054cddfe56645ca37",
+    "web/src/pages/admin-users/detail/profiles/ProfilesTab.tsx": "d0aa3dc99efbdf8c6baa7dc828b5cf9babd859dae7541297616fbc0e05446700",
+    "web/src/pages/settings/InterfaceSettings.tsx": "a5d68776a1fd8a97aec7b6ed1b1d65501b7954c5248ba312774b81b5945958a4",
+    "web/src/skins.ts": "704ccbe9017a95dd39d3d3aa2e2cf0f82f0b205119219e51068b8de1dbe6a1da",
+    "web/src/styles/Audience_Participation.png": "0cdfb16af8976a6b0b8e7336f4941dc61c342880a54e480c6c7f8a013b8a49ae",
+    "web/src/styles/Rabbit_Hex.png": "42fe1a504c4472edf506b80c241b2314ec2cc1b813f641a7159e13d781297a59",
+    "web/src/styles/Spectral_Assistant.png": "5833f04e7fa7726e7435b4258cec7e14e366c912e1db6cd0f799492fe22957ad",
+    "web/src/styles/Vexing_Bolt.png": "38e8fd21b364ea2adf1241aa66189a3e315e1b2457f2660b679071ffcf80c506",
+    "web/src/styles/abyss.css": "7b20ddbe1a7eeb4e59b183e1916b9b413ad26e5e2ad75511a559e2fc7ebd39a0",
+    "web/src/styles/sinclair.css": "a1086b0454ea536834b0b3a2dac3814b511ed7072815be77936c4da5b1f20d6f"
+  }
+}

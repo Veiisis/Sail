@@ -1,0 +1,111 @@
+{
+  "plugin_id": "sail.jellychat",
+  "version": "0.1.0",
+  "checksum": "__CHECKSUM__",
+  "silo_api_version": "v1",
+  "supported_platforms": [
+    {
+      "os": "linux",
+      "arch": "amd64"
+    }
+  ],
+  "capabilities": [
+    {
+      "type": "http_routes.v1",
+      "id": "jellychat",
+      "display_name": "JellyChat for Silo"
+    }
+  ],
+  "http_routes": [
+    {
+      "id": "chat",
+      "method": "GET",
+      "path": "/chat",
+      "access": "authenticated",
+      "navigable": true,
+      "navigation_label": "JellyChat",
+      "navigation_kind": "user"
+    },
+    {
+      "id": "settings",
+      "method": "GET",
+      "path": "/settings",
+      "access": "admin",
+      "navigable": true,
+      "navigation_label": "JellyChat setup",
+      "navigation_kind": "admin"
+    },
+    {
+      "id": "script",
+      "method": "GET",
+      "path": "/app.js",
+      "access": "authenticated"
+    },
+    {
+      "id": "style",
+      "method": "GET",
+      "path": "/style.css",
+      "access": "authenticated"
+    },
+    {
+      "id": "status",
+      "method": "GET",
+      "path": "/api/status",
+      "access": "authenticated"
+    },
+    {
+      "id": "rooms",
+      "method": "GET",
+      "path": "/api/rooms",
+      "access": "authenticated"
+    },
+    {
+      "id": "messages",
+      "method": "GET",
+      "path": "/api/messages",
+      "access": "authenticated"
+    },
+    {
+      "id": "members",
+      "method": "GET",
+      "path": "/api/members",
+      "access": "authenticated"
+    },
+    {
+      "id": "send",
+      "method": "POST",
+      "path": "/api/send",
+      "access": "authenticated"
+    },
+    {
+      "id": "pair",
+      "method": "POST",
+      "path": "/api/account/pair",
+      "access": "authenticated"
+    },
+    {
+      "id": "unpair",
+      "method": "POST",
+      "path": "/api/account/unlink",
+      "access": "authenticated"
+    },
+    {
+      "id": "admin-status",
+      "method": "GET",
+      "path": "/api/admin/status",
+      "access": "admin"
+    },
+    {
+      "id": "admin-connect",
+      "method": "POST",
+      "path": "/api/admin/connect",
+      "access": "admin"
+    },
+    {
+      "id": "admin-test",
+      "method": "POST",
+      "path": "/api/admin/test",
+      "access": "admin"
+    }
+  ]
+}
